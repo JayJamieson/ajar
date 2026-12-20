@@ -13,3 +13,16 @@ One line each, newest last. "API" lines correct the design's Ekuma claims. "Prop
 - API (M0): `SetHostData` is hidden behind a `Proxy`, which confirms the design's note that `go.indexed` traps must call the unwrapped handle.
 - Proposed (M0): add `ErrStalled`. `Call` and `Load` return it when their promise is pending and no timer or Go operation is left to settle it. The VM stays usable. This is implemented in M0, because the alternative is blocking until the deadline, or forever.
 - Proposed (M0): change `Installer` from `Install(vm *ekuma.VM) error` to an interface that also reaches the sandbox's timers and completions channel. `platform` timers and `gostd` cannot be written against a bare VM. M0 keeps the existing signature, and the sandbox installs console and timers itself.
+- API (M0): Ekuma implements proper tail calls in strict code, including all module code. The 10,000-frame limit (measured: 9,999) applies only to non-tail calls, and a frame that makes a tail call is missing from stack traces.
+- Decision (M0): timers fire only while a `Load`, `Call` or `Run` is active. A `Call` fires the due timers before invoking its function and again after its result settles. An idle sandbox runs no JavaScript.
+- Decision (M0): each timer pass fires only timers that were due and scheduled before the pass began, so zero-delay chains cannot spin forever on a fake clock. An interval that falls behind fires once and skips the occurrences it missed.
+- Decision (M0): `setInterval` delays are at least 1 ms. All delays are capped at 2^31−1 ms. A non-function callback throws `TypeError`; there is no string eval.
+- Decision (M0): a `Load` or `Call` ended by its context or deadline poisons the sandbox, even when it was only waiting, because its promise is left half-finished in the VM. A `Run` ended by its own context while waiting does not poison the sandbox.
+- Decision (M0): the error from the call that poisons the sandbox matches both `ErrPoisoned` and its cause (for example `ErrDeadline`). Later calls return the same error.
+- Decision (M0): an uncaught timer exception or an unhandled rejection is logged at Error level. While `Run` is active, the first one ends `Run` with that `*ScriptError`. It never fails a `Call`, and it never poisons the sandbox.
+- Decision (M0): `Limits.Deadline` also bounds `Load`, which runs module code.
+- Decision (M0): a parse failure comes back as a `*ScriptError` with `Name` set to "SyntaxError" and `Stack` set to Ekuma's `file:line:col` message.
+- Decision (M0): `Config` gained `Name` (the console's `sandbox` attribute, an assigned id by default) and `Cache` (named in the Contracts but missing from the sketch). `InstallerFunc` adapts a function to `Installer`.
+- Decision (M0): in M0, `Call` arguments go through the VM's original `JSON.parse` and results through `JSON.stringify`. The full JSON bridge contract (BigInt, Date, Map, Set) is M1.
+- Decision (M0): the goroutine-leak check is a small `internal/leakcheck` helper, so the tests do not depend on `go.uber.org/goleak`.
+- Decision (M0): `source.Dir` opens files with `os.OpenInRoot`, so neither `..` nor a symbolic link can escape the root. A specifier without an extension is rejected before the source is read.
