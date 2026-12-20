@@ -134,6 +134,9 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error)) ekuma.Val
 	life := s.life
 	go func() {
 		v, err := work(life)
+		if life.Err() != nil {
+			return // the sandbox is closed or poisoned; nobody will run c
+		}
 		c := func(ctx context.Context) error {
 			if err != nil {
 				return res.Reject(ctx, err)
@@ -148,8 +151,13 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error)) ekuma.Val
 	return p
 }
 
-func (s *sandbox) complete(ctx context.Context, c completion) error {
+func (s *sandbox) complete(ctx context.Context, c completion, serving bool) error {
 	s.pending--
+	if ctx.Err() != nil {
+		// The completion raced with the end of the call; the end wins, so a
+		// closing sandbox reports ErrClosed rather than a rejected promise.
+		return s.ended(ctx, serving)
+	}
 	// Resolve and Reject run the promise jobs themselves; no AwaitJobs needed.
 	if err := s.jsErr(ctx, c(ctx)); err != nil && !isScriptError(err) {
 		return err
@@ -179,7 +187,7 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	}
 	select {
 	case c := <-s.completions:
-		if err := s.complete(ctx, c); err != nil {
+		if err := s.complete(ctx, c, serve); err != nil {
 			return false, err
 		}
 		progressed = true
@@ -213,7 +221,7 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	case <-due:
 		return false, nil
 	case c := <-s.completions:
-		return false, s.complete(ctx, c)
+		return false, s.complete(ctx, c, serve)
 	case r := <-reqs:
 		s.handle(r)
 		return false, nil
