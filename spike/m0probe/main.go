@@ -594,6 +594,12 @@ func extras(ctx context.Context) {
 	// Call stack depth.
 	_, err = must(vm.ParseScript(ctx, "deep.js", "function r(n) { return r(n + 1) } r(0)")).Evaluate(ctx)
 	fmt.Printf("unbounded recursion:         %v\n", firstLine(err))
+	depth := eval(ctx, vm, "depth.js", "let d = 0; function r() { d++; r(); } try { r() } catch {} d")
+	fmt.Printf("non-tail call depth:         %d frames\n", depth.Int())
+	tail := eval(ctx, vm, "tail.js", `"use strict"; function t(n) { return n === 0 ? "ok" : t(n - 1) } t(1e6)`)
+	fmt.Printf("strict tail calls, 1e6 deep: %s (proper tail calls)\n", tail.String())
+	_, err = must(vm.ParseScript(ctx, "ptc.js", `"use strict"; function c() { throw new Error("x") } function f() { return c() } f()`)).Evaluate(ctx)
+	fmt.Printf("stack through a tail call:   %q\n", err.Error())
 }
 
 func firstLine(err error) string {
