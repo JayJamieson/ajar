@@ -1,0 +1,44 @@
+# M0 report: Ekuma assumptions, measured
+
+Ekuma `v0.6.0` (commit `f1a8b4b`), go1.27.5 linux/amd64, `GOMAXPROCS=2`. The numbers come from `go run ./spike/m0probe -esbuild=<path>`, taken over three runs. Where runs differed, the range is shown. Item 10 used esbuild 0.28.2.
+
+## Contradictions and changes to the design
+
+No measured result contradicts an assumption in the design. Every item below is a yes, and the costs are well inside what the plan needs. Five findings change how things are built. None changes a contract, but the first two should be written into the design:
+
+1. **`AwaitJobs` is not part of the event loop.** The design says the loop resolves a promise and then calls `AwaitJobs`. In fact, `PromiseResolver.Resolve` and `Reject` run all pending jobs before they return when called from Go outside a host callback. `AwaitJobs` only waits for `Atomics.waitAsync`, and otherwise returns `false` without doing anything. *Smallest change:* in Event loop, "Completions channel", replace "then call `AwaitJobs`" with "`Resolve` runs the continuations". The sandbox calls `AwaitJobs` nowhere.
+2. **The sandbox has to detect a promise that can never settle.** For `await new Promise(() => {})`, Ekuma only reports "pending", and `AwaitJobs` returns `false`. Without a check, `Call` would block until its deadline, or forever if there is none. *Smallest change:* add `ErrStalled` next to `ErrDeadline`, `ErrPoisoned` and `ErrClosed`. `Call` and `Load` return it when their promise is pending and no timer or Go operation is left that could settle it. The VM stays usable. This is a proposed addition in `DECISIONS.md` and is implemented in M0.
+3. **`Config.Rand` is an `io.Reader`, but `VM.SetRandomSource` takes a `math/rand/v2` `rand.Source`.** *Smallest change:* none to the contract. The sandbox uses the reader directly when it also implements `rand.Source` (as `*rand.ChaCha8` in the design's tick-loop example does). Otherwise it reads 8 bytes per number.
+4. **Every `*ekuma.VM` method panics once the VM is unusable, including `Global()`.** Only context-free `Value` methods survive. The sandbox therefore keeps its own poisoned flag and never touches the VM after poisoning, even during `Close`.
+5. **`Value.PromiseState` does not mark a rejection as handled.** A rejected `Call` result would also be reported to `SetUnhandledRejection`. The sandbox filters out the promises it is awaiting itself.
+
+Found while building Part 2 (a contract proposal, not an Ekuma fact): `sandbox.Installer` is `Install(vm *ekuma.VM) error`. That is too narrow for timers (M0) and `gostd` (M2), which need the sandbox's timer heap and completions channel. In M0 the sandbox installs console and timers itself, and the proposal is in `DECISIONS.md`.
+
+## Answers
+
+| # | Question | Answer | Measured |
+| --- | --- | --- | --- |
+| 1 | Idle heap per VM; fresh VM plus first eval | **Yes**, cheap | 12 KiB retained per VM after one eval. A zero `VM` that has never been used is 144 B, because the realm is built lazily. Fresh VM plus `eval("1+1")` takes 23 to 52 µs. A plain `{i}` object costs 65 B. |
+| 2 | Bind cost versus a full parse, ~25 KB | **Yes**, binding is much cheaper | 22 KB, 330 distinct functions. Script: new VM + parse + eval takes 2.8 to 3.6 ms, and new VM + `BindScript` + eval takes 384 to 419 µs (7 to 9x). Module: 2.7 to 3.2 ms against 162 to 172 µs (16 to 19x). `BindModule` alone on a warm VM takes 100 to 112 µs. The one-off `ParseUnbound*` costs 2.6 to 3.9 ms. |
+| 3 | Go-to-JS `Invoke` and JS-to-Go host call, 200,000 calls | **Yes**, both are fine for a JSON bridge | `Invoke`: 450 to 570 ns per call. Host call: 128 to 173 ns per call; the same loop with no host call costs 6 to 20 ns per iteration. |
+| 4 | Promise resolved from our own loop, then `AwaitJobs` | **Yes**, and `AwaitJobs` is not needed | After `resolver.Resolve(ctx, 20)` from Go, an `async` chain that awaits twice has already fulfilled with 42 and logged both steps. A following `AwaitJobs` returns `ran=false`. A resolve made inside a host callback defers the jobs to the end of the outermost call. `Reject(ctx, errors.New("boom"))` rejects with `Error: boom` and fires the unhandled-rejection callback when nothing handles it. |
+| 5 | A retained callback `Value` keeps its closure alive; cost | **Yes** | 10,000 closures, each capturing a 16-element array and held only from Go, cost 586 B each. After a forced GC they still run and return the right result. Once the Go slice is dropped, the heap returns to baseline (−15 KiB), so a held `Value` does not leak once released. |
+| 6 | Cancelled context stops `while(true){}`; VM poisoned; nothing else breaks; replacement works | **Yes** | A 50 ms deadline stops the loop at 50 to 51 ms with `context deadline exceeded`. `context.WithDeadlineCause` makes the error that cause (so the sandbox can return `ErrDeadline` directly). A spin inside a promise job is stopped the same way. Afterwards every VM method, including `Global()`, panics with `ekuma: VM is unusable`. A second VM that already existed keeps working, and a fresh VM works. A host panic propagates unchanged out of `Evaluate` and also poisons the VM. |
+| 7 | `SetHostData` lets a host function recover its Go value; effect of `Proxy` | **Yes**, and a `Proxy` hides it | A method called on the handle recovers its `*handle` from `this.HostData()`. Through `new Proxy(h, {})`, `HostData()` is nil, because `this` is the proxy. A proxy whose `get` trap binds functions to the target works. HostData is invisible to `Reflect.ownKeys`. It also works on functions. The design's note on the `go.indexed` shim is right: its traps must call the unwrapped handle. |
+| 8 | `using` calls `[Symbol.dispose]`; `for await` over a host async iterator; `FinalizationRegistry` | **Yes**, all three | `using` disposes in reverse order (`body,dispose 2,dispose 1`), and `await using` calls `[Symbol.asyncDispose]`. `for await` over an object whose `next` is a host function returning Go-resolved promises yields `1,2,3`, then stops on `{done: true}`. `FinalizationRegistry` callbacks run after a Go GC, either through `AwaitJobs` or at the end of any ordinary call. They follow the Go GC, so they are a backstop only, as the design says. |
+| 9 | Web globals in a bare VM | **None**, as expected | `setTimeout`, `setInterval`, `queueMicrotask`, `console`, `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `structuredClone`, `fetch`, `atob`, `btoa`, `crypto`, `performance` and `WebAssembly` are all `undefined`. Present: `Temporal`, `Atomics`, `SharedArrayBuffer`, `Proxy`, `Reflect`, `FinalizationRegistry`, `Iterator` and `AsyncDisposableStack`. `Intl` is `undefined` unless the program imports `github.com/hajimehoshi/ekuma/intl` (see open questions). |
+| 10 | TypeScript-stripped syntax with `--target=esnext` | **Yes**, all of it | A TS sample (interfaces, generics, `import type`, enums, namespaces, abstract classes, parameter properties, `#private`, static fields, `accessor`, stage-3 decorators, `satisfies`, `as`, `using`, top-level await), bundled with the design's exact flags, runs and produces the expected output. esbuild leaves decorators, `accessor`, `using`, `#private` and top-level await untouched, and Ekuma runs them. Hand-written checks also pass: regex `v` flag and modifiers, hashbang, import attributes, numeric separators, `Set` methods, iterator helpers, `Object.groupBy`, `Promise.withResolvers`, `Error.isError`, `Array.fromAsync`, `RegExp.escape` and `Math.sumPrecise`. No lower `--target` is needed. |
+
+## Other facts the sandbox relies on
+
+- `*ekuma.ScriptError.Error()` returns the stack, for example `TypeError: bad input\n    at inner (thrower.js:1:26)\n    ...`. Reading `name`, `message` and `stack` from `.Value` works.
+- A parse failure is `*ekuma.SyntaxError` with `File`, `Line`, `Column` and `Message`. It is not a `*ScriptError`.
+- `VM.SetClock` makes `Date.now()` and `new Date()` read an injected clock, so `Date` needs no shim.
+- Calling `AwaitJobs` from inside a host function returns `ErrRunning`. It cannot be used to wait while JavaScript is on the stack.
+- Unbounded recursion throws `RangeError: maximum call stack size exceeded`, a catchable exception that does not poison the VM. The exact depth was not measured.
+- The original probe compiled against `v0.6.0` with no API corrections.
+
+## Open questions
+
+- **`Intl`:** it exists only when `ekuma/intl` is imported, which adds `github.com/ebitengine/purego` to the build on darwin and android. The design's platform list does not include `Intl`. Should it be an opt-in platform installer later, or left out of v1?
+- **Interval catch-up:** M0 fires every missed interval occurrence, in order, when a call or `Run` drains timers. That is deterministic and suits the fake clock. With the real clock, a sandbox left idle for a long time will run a burst of catch-up callbacks on its next call. See `DECISIONS.md`.
