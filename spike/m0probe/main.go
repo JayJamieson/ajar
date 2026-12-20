@@ -115,6 +115,14 @@ func item1(ctx context.Context) {
 	h1 = heap()
 	fmt.Printf("zero VM, never used:         %d B\n", (h1-h0)/100)
 	runtime.KeepAlive(empty)
+
+	vm := new(ekuma.VM)
+	eval(ctx, vm, "w.js", "1")
+	h0 = heap()
+	eval(ctx, vm, "m.js", "globalThis.a = []; for (let i = 0; i < 1000000; i++) a.push({i})")
+	h1 = heap()
+	fmt.Printf("heap per {i} object:         %d B\n", (h1-h0)/1000000)
+	runtime.KeepAlive(vm)
 }
 
 // 2. Bind cost versus a full parse for a ~25 KB script and module.
