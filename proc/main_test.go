@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 		proc.Main(build)
 		os.Exit(role())
 	}
-	// In a child this serves the sandbox and exits; here it returns.
+	// In a child this serves the sandbox and exits. Here it returns.
 	proc.Main(build)
 	// A race build sleeps a second at exit so racing goroutines can report.
 	// Ours have all returned by then, and the sleep would make Close wait

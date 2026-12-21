@@ -112,7 +112,7 @@ func TestPoisonedChildExitsWithoutClose(t *testing.T) {
 	waitGone(t, pid, 2*time.Second)
 }
 
-// Close ends a child whose VM is stuck in Go code within Grace; in-process,
+// Close ends a child whose VM is stuck in Go code within Grace. In-process,
 // Close would wait for the VM forever.
 func TestCloseEndsAStuckChild(t *testing.T) {
 	leakcheck.Check(t)
