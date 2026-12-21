@@ -177,12 +177,52 @@ type recorder struct {
 	muted   bool  // the owner is asking GoWait work whether it is blocked, which a replay does not
 }
 
-func newRecorder(w io.Writer) *recorder {
+// newRecorder starts a journal with its header.
+func newRecorder(w io.Writer, name string, l *limits.Call) (*recorder, error) {
+	host, err := fromHost()
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: reading the host's time zone and locale: %w", err)
+	}
 	r := &recorder{w: w, wake: make(chan struct{}, 1), progress: make(chan struct{}, 1), exited: make(chan struct{})}
 	r.enc = json.NewEncoder(appender{r})
 	r.enc.SetEscapeHTML(false)
+	r.emit(event{K: kHdr, V: journalVersion, Name: name, Limits: l, TZ: host.tz, Locale: host.locale})
 	go r.write()
-	return r
+	return r, nil
+}
+
+// hostDefaults are the time zone and, with Intl, the default locale that a
+// fresh VM takes from the host. Ekuma reads the zone from time.Local and the
+// locale once per process.
+type hostDefaults struct {
+	local      *time.Location
+	tz, locale string
+}
+
+var lastHost atomic.Pointer[hostDefaults]
+
+// fromHost reads the host defaults in a VM of its own, and again only if
+// time.Local changes, because reading the zone sets up Temporal, which
+// costs a VM about 270µs.
+func fromHost() (*hostDefaults, error) {
+	local := time.Local
+	if h := lastHost.Load(); h != nil && h.local == local {
+		return h, nil
+	}
+	ctx := context.Background()
+	probe, err := new(ekuma.VM).ParseScript(ctx, "ajar:journal/host",
+		`Temporal.Now.timeZoneId() + " " + (typeof Intl === "object" ? new Intl.DateTimeFormat().resolvedOptions().locale : "")`)
+	if err != nil {
+		return nil, err
+	}
+	v, err := probe.Evaluate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h := &hostDefaults{local: local}
+	h.tz, h.locale, _ = strings.Cut(v.String(), " ")
+	lastHost.Store(h)
+	return h, nil
 }
 
 // appender appends to the backlog for the encoder, under the mutex.
@@ -364,29 +404,6 @@ func (r *recorder) op(c completion, v via) {
 	}
 	r.emit(e)
 }
-
-// header is the journal's first line. It runs JavaScript in vm, which must
-// be fresh, to read the time zone and default locale that vm took from the
-// host.
-func (r *recorder) header(ctx context.Context, vm *ekuma.VM, name string, l *limits.Call) error {
-	u, err := hostProbe()
-	if err != nil {
-		return err
-	}
-	v, err := vm.BindScript(u).Evaluate(ctx)
-	if err != nil {
-		return fmt.Errorf("sandbox: reading the host's time zone and locale: %w", err)
-	}
-	e := event{K: kHdr, V: journalVersion, Name: name, Limits: l}
-	e.TZ, e.Locale, _ = strings.Cut(v.String(), " ")
-	r.emit(e)
-	return nil
-}
-
-var hostProbe = sync.OnceValues(func() (*ekuma.UnboundScript, error) {
-	return ekuma.ParseUnboundScript(context.Background(), "ajar:journal/host",
-		`Temporal.Now.timeZoneId() + " " + (typeof Intl === "object" ? new Intl.DateTimeFormat().resolvedOptions().locale : "")`)
-})
 
 func moduleNames(m map[string]*ekuma.Module) []string {
 	names := make([]string, 0, len(m))

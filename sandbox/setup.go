@@ -18,14 +18,8 @@ func (s *sandbox) setup() (err error) {
 	}()
 	ctx := context.Background()
 	vm := new(ekuma.VM)
-	// Before the VM has the journal's clock, and before any installer
-	// changes its time zone or locale.
-	switch {
-	case s.rec != nil:
-		if err := s.rec.header(ctx, vm, s.cfg.Name, &s.cfg.Limits); err != nil {
-			return err
-		}
-	case s.rep != nil:
+	if s.rep != nil {
+		// Before any installer changes the time zone or locale.
 		if err := s.rep.hostDefaults(vm); err != nil {
 			return err
 		}

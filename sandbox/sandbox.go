@@ -175,7 +175,11 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 	if rep != nil {
 		s.rep, rep.s = rep, s
 	} else if cfg.Journal != nil {
-		s.rec = newRecorder(cfg.Journal)
+		rec, err := newRecorder(cfg.Journal, cfg.Name, &cfg.Limits)
+		if err != nil {
+			return nil, err
+		}
+		s.rec = rec
 		s.cfg.Clock = recClock{cfg.Clock, s.rec}
 		s.cfg.Rand = recRand{cfg.Rand, randSource(cfg.Rand), s.rec}
 	}
