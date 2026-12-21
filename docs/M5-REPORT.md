@@ -122,7 +122,7 @@ How it works:
   - effects
 - **Replay.** It repeats the run on a new sandbox's owner goroutine and never runs Go work. Host functions are called, but the work they pass to `Host.Go` is not, and the recorded results settle their promises where they settled when recorded. A native that acts synchronously, without `Host.Go`, repeats its action in a replay. The journal is read on a goroutine of its own, so a reader that blocks cannot hold the VM.
 - **Effects.** `platform.Console` reports console lines as effects, `host` reports each host call and its argument, and uncaught errors are reported too. A replay that logs or calls something different diverges.
-- **The journal writer.** A goroutine of its own writes the journal, so a slow writer never blocks the VM. It falls back to marking the journal incomplete: past a 64 MiB backlog, or after 500 ms without progress at `Close`.
+- **The journal writer.** A goroutine of its own writes the journal, so a slow writer never blocks the VM. It falls back to marking the journal incomplete: past a 64 MiB backlog, or after 500 ms without progress at `Close`. A writer `Close` gives up on is then unblocked with a past write deadline or `Close` if it has either, so its goroutine ends before `Close` returns.
 - **Zone and locale.** The header records the host's time zone and locale, and the replay sets both on its VM.
 - **Unreplayable installers.** gostd calls `Host.Unreplayable`, because its synchronous natives read Go-side state its goroutines change. A journaled sandbox refuses it, however deeply it is nested.
 
@@ -220,7 +220,7 @@ All are in `docs/DECISIONS.md`.
 - **The child path.** The M5 plan said children run `os.Executable()`. On Linux they now run `/proc/self/exe`, so a deploy that replaces the file does not change what new children run.
 - **The `Host` interface.** The design calls `Host` a contract. M5 adds two methods, `Effect` and `Unreplayable`, so both are Proposed in DECISIONS, though implemented. `Unreplayable` replaced the plan's `sandbox.Unreplayable` interface, which a wrapping installer hid. Adding a method breaks implementations outside ajar; the repo has none. An optional interface found by type assertion would avoid that break.
 - **Replay calls host functions.** The plan said a replay calls none. It calls them and skips only their `Host.Go` work.
-- **Goroutines that outlive `Close`.** A journal `Write`, or a replay's journal `Read`, that never returns keeps its goroutine, because neither can be cancelled. This is a Proposed exception to CLAUDE.md's no-leaked-goroutines rule.
+- **Goroutines that outlive `Close`.** Decided by the owner after the report. A journal `Write` that `Close` gives up on, or a `Read` still in progress when `Replay` returns, is unblocked with a past deadline (`SetWriteDeadline` or `SetReadDeadline`) or else `Close`, so its goroutine ends first (27d8a48, 9a11403). Only a bare `io.Writer` or `io.Reader` with neither method keeps its goroutine. `Config.Journal` and `Replay` document that ajar touches the caller's journal only after giving up on it.
 - **DECISIONS lines rewritten in place.** The M5 lines for `proc`, the journal, `Replay` and `Unreplayable` were rewritten after the reviews instead of corrected by new lines (be659c1, e178d51). They were written in this milestone and never reviewed. The earlier text is in `git show 6632308:docs/DECISIONS.md`.
 - **A design rule ajar already breaks.** `Source.Open` runs on the owner goroutine (`sandbox/modules.go:64-95`). This predates M5, and it breaks CLAUDE.md's "never block the VM goroutine". A 60 ms import stalled a 5 ms interval by 63 ms (measured; `docs/EKUMA-PATCHES.md` item 3). ajar can prefetch the entry module off the owner goroutine without Ekuma. Static imports below it need Ekuma patch 3. Not fixed in M5.
 - **`host.Args`.** Carried over from M4. Use `host.Args` instead of the `sandbox.Args` that was never built.
@@ -239,7 +239,7 @@ None added. `go.mod` is unchanged in M5. `source/deps_test.go` keeps `proc` free
 2. **The hello bound.** Should the 3 s bound be an `Option`, for programs whose package init is slow?
 3. **A panicking log handler.** Should a panicking `Options.Log` handler be recovered, in both modes together?
 4. **Fixed journal constants.** Journal constants (64 MiB backlog, 64 KiB writes, 500 ms stall) are fixed. Configurable?
-5. **Goroutines that outlive `Close`.** A journal `Write`, or a replay `Read`, that never returns keeps its goroutine. Accept the exception, or require journals that can be closed?
+5. **Goroutines that outlive `Close`.** Decided: unblock with a deadline or `Close` where the journal allows; the exception covers only bare readers and writers.
 6. **Recording gostd.** It would need journaling at gostd's own choke point. Should it be built after v1?
 7. **`Options.Cgroup`.** Should `proc` take a cgroup for consumers who have a delegated one?
 8. **Children of a child.** Processes a host function starts inherit the child's `RLIMIT_DATA` (inferred, not measured).
@@ -248,7 +248,7 @@ None added. `go.mod` is unchanged in M5. `source/deps_test.go` keeps `proc` free
 
 ## Commits on `m5-hardening`
 
-The branch starts from `m4-examples` at ff1ec61. Its 74 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
+The branch starts from `m4-examples` at ff1ec61. Its 77 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
 - 2 for the plan and the Ekuma patch proposal
 - 9 that build `proc`, and 1 that keeps it out of the AWS SDK's graph
 - 8 that build record and replay
@@ -257,6 +257,7 @@ The branch starts from `m4-examples` at ff1ec61. Its 74 commits, this report inc
 - 21 from the record and replay review (5) and its fixes (16)
 - 1 that makes `Replay` read its journal off the owner goroutine
 - 4 docs commits after the reviews, this report and its corrections included
+- 3 for the owner's decision on journal goroutines: unblocking a given-up `Write`, a given-up `Read`, and these docs
 
 The delegates' own branches are not needed, because everything on them is already on `m5-hardening`:
 - `m5-proc`, `m5-replay` and `m5-ekuma-patches` (the builders)
