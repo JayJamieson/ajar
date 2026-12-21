@@ -27,7 +27,7 @@ type Pool struct {
 
 	cfg       sandbox.Config
 	entry     string
-	idle      chan *slot // holds every slot not lent out; its capacity is the pool size
+	idle      chan *slot // every slot not lent out, with the pool size as capacity
 	done      chan struct{}
 	closeOnce sync.Once
 }

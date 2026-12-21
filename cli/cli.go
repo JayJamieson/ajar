@@ -126,7 +126,7 @@ type command struct {
 	cfg            *config
 	opts           *options
 	stdout, stderr io.Writer
-	src            source.Source // built once by source
+	src            source.Source
 }
 
 // source returns the configured source, building it on first use: an S3
@@ -252,7 +252,7 @@ func (c *command) check(args []string) int {
 	}
 	var files []string
 	if c.cfg.isS3() {
-		files = []string{c.cfg.Entry} // a bucket cannot be listed for test files
+		files = []string{c.cfg.Entry}
 	} else {
 		tests, err := c.cfg.testFiles()
 		if err != nil {

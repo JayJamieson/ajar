@@ -24,7 +24,7 @@ var ErrClosed = errors.New("actors: system closed")
 // Config is what every object's sandbox is built from.
 type Config struct {
 	Store  Store
-	Clock  clock.Clock // alarms and Date; nil means clock.Real()
+	Clock  clock.Clock // alarms and Date, clock.Real() when nil
 	Source source.Source
 	Entry  string      // the module whose exports are the object's methods
 	Limits limits.Call // per message, so a runaway method poisons only its own object
@@ -35,7 +35,7 @@ type Config struct {
 // message to its id and lives until Close.
 type System struct {
 	cfg    Config
-	ctx    context.Context // ends on Close; every sandbox call runs under it
+	ctx    context.Context // every sandbox call runs under it, and Close cancels it
 	cancel context.CancelFunc
 	wake   chan struct{} // an alarm changed, so the ticker re-reads the store
 	wg     sync.WaitGroup
@@ -136,7 +136,7 @@ func (s *System) actor(id string) (*actor, error) {
 // tick sends "alarm" to each object whose stored alarm time has passed. It
 // sleeps on a clock timer until the earliest alarm, and wakes early when an
 // alarm is set or deleted. An alarm leaves the store when it is delivered, so
-// one still queued at Close is lost; a system that needs every alarm would
+// one still queued at Close is lost. A system that needs every alarm would
 // delete it only after alarm() succeeds.
 func (s *System) tick() {
 	defer s.wg.Done()
@@ -232,7 +232,7 @@ type actor struct {
 	id   string
 	sys  *System
 	mail chan message
-	sb   sandbox.Sandbox // nil until the next message builds it; touched only by run
+	sb   sandbox.Sandbox // only run touches it, and nil means the next message builds it
 }
 
 func (a *actor) run() {

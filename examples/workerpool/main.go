@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Command workerpool runs the design's crawler: eight JavaScript workers pull
+// Command workerpool runs a crawler: eight JavaScript workers pull
 // URLs from a go.chan, a go.semaphore lets four of them fetch at once, and the
 // pages go into a go.map. fetchPage is a Go host function that returns fake
 // page text after a short delay, so the example needs no network.

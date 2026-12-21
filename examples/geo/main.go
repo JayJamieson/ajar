@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Command geo shows a typed host binding. The Go types Point and DistanceArgs
-// describe "app:geo" once; they give the JSON bridge at runtime and the
+// describe "app:geo" once, and give the JSON bridge at runtime and the
 // TypeScript declarations that geo.DTS() prints. The script measures the
 // great-circle distance between two cities through it.
 //

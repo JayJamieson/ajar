@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-// Command m0probe measures and checks the Ekuma assumptions listed in docs/M0.md.
-// Each section is numbered after the M0 item it answers. Run it with
+// Command m0probe measures and checks the Ekuma behaviour ajar depends on, one
+// itemN function per assumption. Rerun it after moving the Ekuma pin:
 //
 //	go run ./spike/m0probe -esbuild=/path/to/esbuild
 //
-// The esbuild flag is optional; without it item 10 checks only hand-written syntax.
+// The esbuild flag is optional. Without it, item 10 checks only hand-written
+// syntax.
 package main
 
 import (
@@ -449,7 +450,7 @@ func item9(ctx context.Context) {
 	fmt.Println(eval(ctx, &vm, "g.js", `["setTimeout","setInterval","queueMicrotask","console","URL","URLSearchParams","TextEncoder","TextDecoder","structuredClone","fetch","atob","btoa","crypto","performance","Temporal","Intl","Atomics","WebAssembly","SharedArrayBuffer","Proxy","Reflect","FinalizationRegistry","Iterator","AsyncDisposableStack","globalThis"].map(k => k + ":" + typeof globalThis[k]).join("\n")`).String())
 }
 
-// 10. TypeScript-stripped syntax under the design's esbuild flags.
+// 10. TypeScript-stripped syntax under the esbuild flags ajar recommends.
 func item10(ctx context.Context, esbuild string) {
 	section("10 syntax after TypeScript stripping")
 	features := map[string]string{
@@ -557,7 +558,7 @@ func sortStrings(s []string) {
 	}
 }
 
-// extras checks facts the sandbox design depends on beyond the ten items.
+// extras checks facts the sandbox depends on beyond the ten items.
 func extras(ctx context.Context) {
 	section("extras for the sandbox design")
 	vm := new(ekuma.VM)

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// Package examples_test checks the M4 demo criteria across every example:
-// each one builds and runs as its own program, and imports only the standard
-// library and ajar's public packages.
+// Package examples_test checks that every example builds and runs as its own
+// program, and imports only the standard library and ajar's public packages.
 package examples_test
 
 import (

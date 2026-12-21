@@ -62,8 +62,8 @@ func newS3Source(ctx context.Context, raw json.RawMessage) (source.Source, error
 			o.BaseEndpoint = aws.String(c.Endpoint)
 		}
 		o.UsePathStyle = c.PathStyle
-		// S3-compatible stores often send no checksum; the SDK would log a
-		// debug line to stderr for every module fetched.
+		// S3-compatible stores often send no checksum, and the SDK logs every
+		// skipped check to stderr.
 		o.DisableLogOutputChecksumValidationSkipped = true
 	})
 	return source.S3(s3Getter{client}, c.Bucket, c.Prefix), nil

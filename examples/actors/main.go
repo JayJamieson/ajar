@@ -4,7 +4,7 @@
 // a Go channel as each object's mailbox, an app:storage host module over the
 // consumer's store, and a ticker that calls an object's alarm() once its
 // stored alarm time passes. A method that runs past its deadline poisons only
-// its own object's sandbox; the next message rebuilds it, and the object's
+// its own object's sandbox. The next message rebuilds it, and the object's
 // state survives because it lives in the store.
 //
 //	go run ./examples/actors -deadline 200ms -alarm 300ms

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Command sharedchan shares a Go channel with a sandbox. Go creates a
-// gostd.Chan[Event] and grants it as "inbox"; the script's onSave sends an event
+// gostd.Chan[Event] and grants it as "inbox". The script's onSave sends an event
 // into it, and a Go goroutine reads the other end. The program prints what Go
 // received and the "ajar:go/granted" declarations for the grant.
 //

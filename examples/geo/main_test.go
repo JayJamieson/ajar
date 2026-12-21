@@ -18,9 +18,8 @@ func TestDistance(t *testing.T) {
 		a, b Point
 		want float64
 	}{
-		// A quarter of a meridian is pi/2 times the radius.
 		{"equator to north pole", Point{0, 0}, Point{90, 0}, math.Pi / 2 * 6371},
-		// Published great-circle distance, about 344 km.
+		// The published great-circle distance.
 		{"london to paris", cities["london"], cities["paris"], 343.6},
 		{"same point", cities["tokyo"], cities["tokyo"], 0},
 	}

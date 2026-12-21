@@ -42,8 +42,8 @@ func (s testSource) Open(ctx context.Context, name string) ([]byte, string, erro
 	}
 	spec, _ := json.Marshal("./" + s.file)
 	code := "import " + string(spec) + ";\nexport { count, name, run } from \"ajar:test/runner\";\n"
-	// The compile cache is keyed by name and version, and every test file's
-	// entry has this name, so the version must tell them apart.
+	// Every runner entry has the same name, so the code is its version in
+	// the compile cache.
 	return []byte(code), code, nil
 }
 

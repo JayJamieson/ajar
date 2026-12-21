@@ -2,8 +2,6 @@
 
 package cli_test
 
-// The M3 demo criteria from docs/M3.md.
-
 import (
 	"bytes"
 	"context"
@@ -48,8 +46,8 @@ test("channel send wakes receiver", async () => {
 });
 `
 
-// Demo 1: ajar test advances a fake clock to fire a 10-second interval.
-func TestDemo1TestFiresInterval(t *testing.T) {
+// ajar test advances a fake clock to fire a 10-second interval.
+func TestTestCommandFiresInterval(t *testing.T) {
 	leakcheck.Check(t)
 	dir := sbtest.WriteDir(t, map[string]string{"timers.test.js": timersTest})
 	code, out, errOut := ajar(t, dir, nil, "test")
@@ -80,8 +78,8 @@ test("one is two", () => assertEqual(1, 2, "arithmetic"));
 	}
 }
 
-// The design's examples, in the form the Contracts allow. The tick loop's
-// spawn takes one argument, because a host function takes one.
+// examples are consumer scripts that ajar types must type-check and ajar
+// check must link.
 var examples = map[string]string{
 	"crawl.js": `// @ts-check
 import * as go from "ajar:go";
@@ -164,8 +162,8 @@ func exampleCLI() []cli.Option {
 	}
 }
 
-// Demo 2: the output of ajar types type-checks the examples.
-func TestDemo2TypesCheckExamples(t *testing.T) {
+// The output of ajar types type-checks the examples.
+func TestTypesCheckExamples(t *testing.T) {
 	tsc := tsctest.Find(t)
 	dir := t.TempDir()
 	code, out, errOut := ajar(t, dir, exampleCLI(), "types", "-o", "types")

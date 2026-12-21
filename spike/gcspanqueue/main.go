@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: MIT
 
-// Command gcspanqueue reproduces a Go runtime crash for an upstream report,
-// with plain Go allocation and no Ekuma. Each child caps its private
-// writable memory with RLIMIT_DATA at its start-up VmData plus a limit, as
-// proc does, and allocates pointer-rich data until it runs out. Most die
-// with "fatal error: runtime: out of memory" or "cannot allocate memory".
-// Under Go 1.27's default green tea GC some die with SIGSEGV at address 0
-// in runtime.(*spanQueue).tryDrain instead: newSpanSPMC
-// (runtime/mgcmark_greenteagc.go) does not check sysAlloc for nil, and
-// tryDrain writes through the nil ring. Run it with
+// Command gcspanqueue reproduces golang/go#82667 in plain Go, without Ekuma.
+// Each child caps its data segment with RLIMIT_DATA, as proc does, and
+// allocates until it runs out. Most die out of memory, but under Go 1.27's
+// green tea GC some die with SIGSEGV in runtime.(*spanQueue).tryDrain,
+// because newSpanSPMC does not check sysAlloc for nil.
 //
 //	go run ./spike/gcspanqueue -runs 300 -limit 64
 //
-// and compare a build with GOEXPERIMENT=nogreenteagc.
+// Compare a build with GOEXPERIMENT=nogreenteagc.
 package main
 
 import (
