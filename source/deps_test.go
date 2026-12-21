@@ -20,7 +20,7 @@ func TestLibraryGraphExcludesAWS(t *testing.T) {
 		t.Skipf("go command not found: %v", err)
 	}
 	const mod = "github.com/JayJamieson/ajar/"
-	pkgs := []string{"sandbox", "clock", "platform", "platform/intl", "host", "gostd", "source", "limits"}
+	pkgs := []string{"sandbox", "clock", "platform", "platform/intl", "host", "gostd", "source", "limits", "proc"}
 	args := []string{"list", "-deps"}
 	for _, p := range pkgs {
 		args = append(args, mod+p)
