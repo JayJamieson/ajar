@@ -320,11 +320,42 @@ func (r *recorder) finish() error {
 			case <-stall.C:
 				r.abandoned.Store(true)
 				r.fail(errJournalStalled)
+				// Unblock the stalled Write if the journal allows it, so
+				// that the writer goroutine ends before Close returns.
+				if giveUp(r.w, true) {
+					wait := time.NewTimer(journalStall)
+					defer wait.Stop()
+					select {
+					case <-r.exited:
+					case <-wait.C:
+					}
+				}
 				return
 			}
 		}
 	})
 	return r.error()
+}
+
+// giveUp unblocks a Write (or Read) of a journal that the sandbox, or
+// Replay, has given up on, and reports whether it could try. A journal with
+// a SetWriteDeadline (SetReadDeadline) method, such as a net.Conn or an
+// *os.File pipe, gets a deadline in the past. Failing that, an io.Closer is
+// closed. A bare io.Writer (io.Reader) cannot be unblocked.
+func giveUp(journal any, write bool) bool {
+	past := time.Unix(1, 0)
+	if write {
+		if d, ok := journal.(interface{ SetWriteDeadline(time.Time) error }); ok && d.SetWriteDeadline(past) == nil {
+			return true
+		}
+	} else if d, ok := journal.(interface{ SetReadDeadline(time.Time) error }); ok && d.SetReadDeadline(past) == nil {
+		return true
+	}
+	if c, ok := journal.(io.Closer); ok {
+		c.Close()
+		return true
+	}
+	return false
 }
 
 func (r *recorder) fail(err error) {

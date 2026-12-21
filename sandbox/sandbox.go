@@ -59,9 +59,17 @@ type Config struct {
 	// delays the sandbox. A writer 64 MiB behind fails the journal:
 	// recording stops there. Close waits for the writer to finish, unless a
 	// call to Write has not returned after 500ms; then Close reports the
-	// journal incomplete, and the sandbox makes no further call to Write,
-	// though the stalled call may still return later. Close returns the
-	// journal's first error.
+	// journal incomplete, makes no further call to Write, and gives up on
+	// the stalled one. Close returns the journal's first error.
+	//
+	// The caller owns the journal, and the sandbox never closes it or
+	// changes it, except once it has given up on a stalled Write. Then, to
+	// end the goroutine that is stuck in that Write, it sets a write
+	// deadline in the past if the journal has SetWriteDeadline (a net.Conn,
+	// or an *os.File pipe) and that succeeds, and otherwise closes the
+	// journal if it is an io.Closer, and waits up to another 500ms for the
+	// Write to return. Only a journal with neither method keeps its stalled
+	// Write, and the goroutine in it, after Close returns.
 	Journal io.Writer
 }
 
