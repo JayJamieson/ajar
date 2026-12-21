@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -86,10 +85,6 @@ func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, erro
 	}
 	cfg.Limits = *hdr.Limits
 	cfg.Clock, cfg.Rand, cfg.Journal = replayClock{p}, replayRand{p}, nil
-	if cfg.Log == nil {
-		cfg.Log = slog.Default()
-	}
-	cfg.Log = slog.New(gate{cfg.Log.Handler(), p})
 	s, err := newSandbox(cfg, p)
 	if err != nil {
 		if p.fail != nil {
@@ -257,11 +252,11 @@ func causeErr(e *event) error {
 }
 
 // consume moves past the next event. If the event after it ends a request
-// that stopped in JavaScript, it ends that request's context now: Ekuma stops
-// at an arbitrary point, but nothing the recording could see happened
-// between the event just consumed and the stop, and the stopped VM is never
-// used again. If the journal ends before its close, the replay stops now
-// rather than run JavaScript that may never read another event.
+// that stopped in JavaScript, it ends that request's context now. Ekuma
+// checks contexts as each host function returns, so the replay stops no
+// later than the recording did, which left no event in between; the stopped
+// VM is never used again. If the journal ends before its close, the replay
+// stops now rather than run JavaScript that may never read another event.
 func (p *replayer) consume() {
 	k := p.ahead[0].e.K
 	p.ahead = p.ahead[1:]
@@ -627,24 +622,3 @@ func (r replayRand) Uint64() uint64 {
 	r.Read(b[:])
 	return binary.LittleEndian.Uint64(b[:])
 }
-
-// gate drops log records while a request that stopped in JavaScript when
-// recorded is still running in the replay, past where the recording stopped.
-type gate struct {
-	slog.Handler
-	p *replayer
-}
-
-func (g gate) Enabled(ctx context.Context, l slog.Level) bool {
-	return !g.p.armed && g.Handler.Enabled(ctx, l)
-}
-
-func (g gate) Handle(ctx context.Context, r slog.Record) error {
-	if g.p.armed {
-		return nil
-	}
-	return g.Handler.Handle(ctx, r)
-}
-
-func (g gate) WithAttrs(as []slog.Attr) slog.Handler { return gate{g.Handler.WithAttrs(as), g.p} }
-func (g gate) WithGroup(name string) slog.Handler    { return gate{g.Handler.WithGroup(name), g.p} }

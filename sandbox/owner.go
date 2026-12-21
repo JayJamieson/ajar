@@ -332,8 +332,8 @@ func (s *sandbox) scriptError(ctx context.Context, se *ekuma.ScriptError) error 
 // callback or an unhandled rejection. While Run is active, the first one ends
 // Run.
 func (s *sandbox) uncaught(err error, what string) {
-	s.log.Error("uncaught "+what, "error", err.Error())
 	s.effect("uncaught "+what, err.Error())
+	s.log.Error("uncaught "+what, "error", err.Error())
 	if s.running && s.runErr == nil {
 		s.runErr = err
 	}

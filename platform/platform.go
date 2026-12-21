@@ -41,8 +41,8 @@ func Console() sandbox.Installer {
 		vm := h.VM()
 		log := vm.FuncOf("log", func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 			level, msg := slog.Level(args[0].Int()), args[1].String()
-			h.Log().Log(ctx, level, msg)
 			h.Effect("console."+strings.ToLower(level.String()), msg)
+			h.Log().Log(ctx, level, msg)
 			return ekuma.Undefined(), nil
 		})
 		return run(vm, &consoleShim, log)

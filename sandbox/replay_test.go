@@ -270,6 +270,45 @@ func TestReplayOfRunEndedByItsContext(t *testing.T) {
 	}
 }
 
+// TestReplayKeepsLogsAfterTheLastEvent has a host function log after its
+// effect, just before its call is stopped. Ekuma stops JavaScript only once
+// the function has returned, so the recording has the line and the replay
+// must too.
+func TestReplayKeepsLogsAfterTheLastEvent(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	var log lines
+	noisy := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "noisy", vm.FuncOf("noisy", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
+			h.Effect("noisy", "")
+			h.Log().InfoContext(ctx, "after the effect")
+			return ekuma.Undefined(), nil
+		}))
+	})
+	cfg := sandbox.Config{
+		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { noisy(); for (;;) {} }`)}}),
+		Globals: []sandbox.Installer{noisy},
+		Log:     slog.New(&log),
+	}
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		callCtx, stop := context.WithTimeout(ctx, 10*time.Millisecond)
+		defer stop()
+		if _, err := sb.Call(callCtx, "f"); !errors.Is(err, sandbox.ErrPoisoned) {
+			t.Fatalf("f = %v; want ErrPoisoned", err)
+		}
+	})
+	recorded := log.all()
+	log = lines{}
+	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal)); err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if got := log.all(); !slices.Equal(got, recorded) || !slices.Contains(got, "INFO after the effect") {
+		t.Errorf("replay logged %q; the recording %q", got, recorded)
+	}
+}
+
 func TestReplayOfCloseWhileACallWaits(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
