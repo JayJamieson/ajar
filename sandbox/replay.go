@@ -79,6 +79,12 @@ func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Milliseco
 // request recorded without a deadline has no such bound, so give Replay a
 // ctx with a deadline to bound it.
 //
+// What a script sees of Go's garbage collector is not recorded: Ekuma backs
+// WeakRef and FinalizationRegistry with Go weak pointers and cleanups. A run
+// that depends on when the collector ran replays as a Divergence where the
+// replay first differs, unless its collector happens to run at the same
+// points.
+//
 // Replay returns an Outcome for each request the replay finished, in the
 // order they returned. At the first difference it stops and returns a
 // *Divergence, with the outcomes before it; a journal that ends

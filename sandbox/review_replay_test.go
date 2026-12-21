@@ -314,7 +314,8 @@ func TestReviewReplayDropsALaterNativesLog(t *testing.T) {
 // Ekuma backs both with Go weak pointers and cleanups, so what a script sees
 // depends on when Go's collector ran. The journal records neither, and an
 // unchanged run diverges when the replay's collector does not run at the
-// same point.
+// same point. Replay documents this: the replay is a Divergence, or, if its
+// collector ran at the same points, the same run.
 func TestReviewReplayOfGCDependentRun(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
@@ -336,8 +337,15 @@ func TestReviewReplayOfGCDependentRun(t *testing.T) {
 		got = call(t, sb, "check")
 	})
 	t.Logf("recorded check() = %s", got)
-	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal)); err != nil {
-		t.Errorf("Replay of an unchanged run: %v", err)
+	outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+	var d *sandbox.Divergence
+	switch {
+	case errors.As(err, &d):
+		t.Logf("the replay diverged, as Replay documents: %v", err)
+	case err != nil:
+		t.Errorf("Replay = %v; want nil or a *Divergence", err)
+	case len(outcomes) != 3 || string(outcomes[2].Result) != got:
+		t.Errorf("Replay = nil with outcomes %v; want check() = %s as recorded", outcomes, got)
 	}
 }
 
