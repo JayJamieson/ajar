@@ -88,6 +88,7 @@ func (s *sandbox) release() {
 	s.timers = nil
 	clear(s.timerByID)
 	s.awaiting, s.rejections = nil, nil
+	clear(s.waits)
 }
 
 // state returns the error for a request made now, or nil.

@@ -123,22 +123,34 @@ func isScriptError(err error) bool {
 }
 
 // completion settles a promise on the owner goroutine once Go work finishes.
-type completion func(ctx context.Context) error
+// wait is the operation's key in sandbox.waits, or zero for Host.Go work.
+type completion struct {
+	settle func(ctx context.Context) error
+	wait   uint64
+}
 
 // goAsync runs work on a new goroutine and returns a promise that the owner
 // goroutine settles with its result. work's context ends when the sandbox is
 // closed or poisoned; work must return promptly then. This is how a host
 // function waits on Go without blocking the VM.
-func (s *sandbox) goAsync(work func(ctx context.Context) (any, error)) ekuma.Value {
+// A non-nil blocked makes the operation a wait that only this sandbox's
+// JavaScript can end; see stalled.
+func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
 	p, res := s.vm.NewPromise()
 	s.pending++
+	var wait uint64
+	if blocked != nil {
+		s.lastWait++
+		wait = s.lastWait
+		s.waits[wait] = blocked
+	}
 	life := s.life
 	go func() {
 		v, err, panicked := runWork(work, life)
 		if life.Err() != nil {
 			return // the sandbox is closed or poisoned; nobody will run c
 		}
-		c := func(ctx context.Context) error {
+		settle := func(ctx context.Context) error {
 			if panicked != nil {
 				// Re-raise on the owner goroutine, where handle poisons the
 				// sandbox, as for a panic in a host function.
@@ -150,7 +162,7 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error)) ekuma.Val
 			return res.Resolve(ctx, v)
 		}
 		select {
-		case s.completions <- c:
+		case s.completions <- completion{settle, wait}:
 		case <-life.Done():
 		}
 	}()
@@ -171,13 +183,14 @@ func runWork(work func(context.Context) (any, error), ctx context.Context) (v an
 
 func (s *sandbox) complete(ctx context.Context, c completion, serving bool) error {
 	s.pending--
+	delete(s.waits, c.wait)
 	if ctx.Err() != nil {
 		// The completion raced with the end of the call; the end wins, so a
 		// closing sandbox reports ErrClosed rather than a rejected promise.
 		return s.ended(ctx, serving)
 	}
 	// Resolve and Reject run the promise jobs themselves; no AwaitJobs needed.
-	if err := s.jsErr(ctx, c(ctx)); err != nil && !isScriptError(err) {
+	if err := s.jsErr(ctx, c.settle(ctx)); err != nil && !isScriptError(err) {
 		return err
 	} else if err != nil {
 		s.uncaught(err, "exception settling a Go result")
@@ -222,7 +235,7 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	if progressed {
 		return false, nil
 	}
-	if len(s.timers) == 0 && s.pending == 0 {
+	if s.stalled() {
 		return true, nil
 	}
 	var due <-chan time.Time
@@ -246,6 +259,23 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	case <-ctx.Done():
 		return false, s.ended(ctx, serve)
 	}
+}
+
+// stalled reports that nothing pending can make progress without a new
+// request: no timer is pending, and every pending Go operation is a
+// Host.GoWait whose blocked function reports that only this sandbox's
+// JavaScript could end it. With no Go operation pending at all, that is
+// simply true.
+func (s *sandbox) stalled() bool {
+	if len(s.timers) > 0 || s.pending != len(s.waits) {
+		return false
+	}
+	for _, blocked := range s.waits {
+		if !blocked() {
+			return false
+		}
+	}
+	return true
 }
 
 // ended returns the error for a step whose context ended while no JavaScript

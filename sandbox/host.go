@@ -62,6 +62,15 @@ type Host interface {
 	// promptly. A pending Go operation keeps Run going and a waiting Call from
 	// reporting ErrStalled.
 	Go(work func(ctx context.Context) (any, error)) ekuma.Value
+	// GoWait is Go for work that waits on something only this sandbox's
+	// JavaScript can change, such as a lock the sandbox holds itself. The
+	// owner goroutine calls blocked, while no JavaScript runs, to ask
+	// whether work can still finish without JavaScript acting; it must be
+	// quick and must report false once work has finished or is about to.
+	// When no timer is pending and every pending Go operation is GoWait work
+	// whose blocked reports true, a waiting Call or Load returns ErrStalled
+	// and Run returns, instead of waiting for a deadline.
+	GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value
 	// Cleanup registers f to run once, on the owner goroutine, when the
 	// sandbox is closed or poisoned: after Go work's contexts have ended and
 	// before Close, or the call that poisoned the sandbox, returns. Cleanups
@@ -91,6 +100,9 @@ func (h host) SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int {
 func (h host) DefineModule(name string, m *ekuma.Module) error { return h.s.defineModule(name, m) }
 func (h host) Module(name string) *ekuma.Module                { return h.s.hostModules[name] }
 func (h host) Go(work func(ctx context.Context) (any, error)) ekuma.Value {
-	return h.s.goAsync(work)
+	return h.s.goAsync(work, nil)
+}
+func (h host) GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
+	return h.s.goAsync(work, blocked)
 }
 func (h host) Cleanup(f func()) { h.s.cleanups = append(h.s.cleanups, f) }

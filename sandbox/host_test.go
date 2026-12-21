@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -257,5 +258,94 @@ func TestHostNextTimer(t *testing.T) {
 	sb.Close()
 	if want := "none,5s,2s,5s,none"; strings.Join(got, ",") != want {
 		t.Fatalf("NextTimer reported %v, want %s", got, want)
+	}
+}
+
+// parkGo installs park(), which starts Host.GoWait work that finishes when
+// release is closed, with a blocked function that reports *blocked, and
+// goSleep(ms), an ordinary Host.Go operation.
+func parkGo(release chan struct{}, blocked *atomic.Bool) sandbox.Installer {
+	return sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		ctx := context.Background()
+		if err := vm.Global().Set(ctx, "park", vm.FuncOf("park", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			return h.GoWait(func(ctx context.Context) (any, error) {
+				select {
+				case <-release:
+					return "released", nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}, blocked.Load), nil
+		})); err != nil {
+			return err
+		}
+		return vm.Global().Set(ctx, "goSleep", vm.FuncOf("goSleep", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
+			d := time.Duration(args[0].Int()) * time.Millisecond
+			return h.Go(func(ctx context.Context) (any, error) {
+				select {
+				case <-time.After(d):
+				case <-ctx.Done():
+				}
+				return "slept", nil
+			}), nil
+		}))
+	})
+}
+
+func TestHostGoWaitStalls(t *testing.T) {
+	leakcheck.Check(t)
+	release := make(chan struct{})
+	var blocked atomic.Bool
+	blocked.Store(true)
+	dir := writeDir(t, map[string]string{"main.js": `
+		let p;
+		export async function wait() { p = park(); return await p; }
+		export async function waitWithTimer() { setTimeout(() => {}, 30); return await park(); }
+		export async function waitWithGo() { goSleep(30); return await park(); }
+		export function background() { park().then((v) => { globalThis.got = v; }); }
+		export async function again() { return await p; }
+		export function got() { return globalThis.got ?? null; }
+	`})
+	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{parkGo(release, &blocked)}})
+	mustLoad(t, sb, "main.js")
+	ctx := testContext(t)
+
+	start := time.Now()
+	if _, err := sb.Call(ctx, "wait"); !errors.Is(err, sandbox.ErrStalled) {
+		t.Fatalf("waiting on a blocked GoWait: err = %v, want ErrStalled", err)
+	}
+	if sb.Poisoned() || time.Since(start) > time.Second {
+		t.Fatalf("the stall poisoned the sandbox or took %v", time.Since(start))
+	}
+	// A pending timer or an ordinary Go operation could still let JavaScript
+	// run, so neither stalls; both end in another stall once they are done.
+	for _, fn := range []string{"waitWithTimer", "waitWithGo"} {
+		start := time.Now()
+		if _, err := sb.Call(ctx, fn); !errors.Is(err, sandbox.ErrStalled) || time.Since(start) < 25*time.Millisecond {
+			t.Fatalf("%s: err = %v after %v; want ErrStalled only once the timer or Go operation was done", fn, err, time.Since(start))
+		}
+	}
+	// Run returns when only blocked waits are left.
+	call(t, sb, "background")
+	if err := sb.Run(ctx); err != nil {
+		t.Fatalf("Run with only blocked waits pending: %v", err)
+	}
+
+	// A wait whose blocked reports false is not a stall, and the earlier
+	// waits finish once released.
+	blocked.Store(false)
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		close(release)
+	}()
+	if got := call(t, sb, "again"); got != `"released"` {
+		t.Fatalf("again() = %s", got)
+	}
+	if err := sb.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(t, sb, "got"); got != `"released"` {
+		t.Fatalf("got() = %s", got)
 	}
 }

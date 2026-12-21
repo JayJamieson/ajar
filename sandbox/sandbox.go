@@ -77,8 +77,9 @@ var (
 	// ErrClosed reports a request made to, or interrupted by, Close.
 	ErrClosed = errors.New("sandbox: closed")
 	// ErrStalled reports that a Call or Load is waiting on a promise that
-	// nothing left in the sandbox can settle: no timer is pending and no Go
-	// operation is in flight. The sandbox stays usable.
+	// nothing left in the sandbox can settle: no timer is pending, and every
+	// Go operation in flight is a Host.GoWait that only this sandbox's
+	// JavaScript could end. The sandbox stays usable.
 	ErrStalled = errors.New("sandbox: promise can never settle")
 )
 
@@ -139,6 +140,7 @@ func New(cfg Config) (Sandbox, error) {
 		modules:     map[string]*ekuma.Module{},
 		hostModules: map[string]*ekuma.Module{},
 		timerByID:   map[int]*timer{},
+		waits:       map[uint64]func() bool{},
 	}
 	s.life, s.endLife = context.WithCancelCause(context.Background())
 	ready := make(chan error, 1)
@@ -194,7 +196,9 @@ type sandbox struct {
 	lastTimerID int
 	timerSeq    uint64
 	completions chan completion
-	pending     int // Go operations whose completions have not been run
+	pending     int                    // Go operations whose completions have not been run
+	waits       map[uint64]func() bool // the pending operations started by Host.GoWait, with their blocked functions
+	lastWait    uint64
 	awaiting    []ekuma.Value
 	rejections  []rejection
 	running     bool  // Run is active
