@@ -56,12 +56,12 @@ type Config struct {
 	// A goroutine of the sandbox's own writes the journal, in calls of at
 	// most 64 KiB, after each request, including those served while Run is
 	// active, and whenever 64 KiB are waiting, so that a slow writer never
-	// delays the sandbox. A writer
-	// 64 MiB behind fails the journal: recording stops there. Close waits
-	// for the writer to finish, unless a call to Write has not returned
-	// after 500ms; then Close reports the journal incomplete, and the
-	// sandbox makes no further call to Write, though the stalled call may
-	// still return later. Close returns the journal's first error.
+	// delays the sandbox. A writer 64 MiB behind fails the journal:
+	// recording stops there. Close waits for the writer to finish, unless a
+	// call to Write has not returned after 500ms; then Close reports the
+	// journal incomplete, and the sandbox makes no further call to Write,
+	// though the stalled call may still return later. Close returns the
+	// journal's first error.
 	Journal io.Writer
 }
 
