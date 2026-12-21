@@ -284,7 +284,8 @@ func TestCallDuringRunAndConcurrency(t *testing.T) {
 func TestHostPanicPoisons(t *testing.T) {
 	leakcheck.Check(t)
 	dir := writeDir(t, map[string]string{"main.js": `export function go() { try { boom(); } catch { return "caught"; } }`})
-	install := sandbox.InstallerFunc(func(vm *ekuma.VM) error {
+	install := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
 		return vm.Global().Set(context.Background(), "boom", vm.FuncOf("boom", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
 			panic("host bug")
 		}))
@@ -302,7 +303,7 @@ func TestHostPanicPoisons(t *testing.T) {
 
 func TestInstallerErrorFailsNew(t *testing.T) {
 	leakcheck.Check(t)
-	bad := sandbox.InstallerFunc(func(*ekuma.VM) error { return errors.New("no") })
+	bad := sandbox.InstallerFunc(func(sandbox.Host) error { return errors.New("no") })
 	if _, err := sandbox.New(sandbox.Config{Globals: []sandbox.Installer{bad}}); err == nil || !strings.Contains(err.Error(), "no") {
 		t.Fatalf("New: err = %v", err)
 	}

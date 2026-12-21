@@ -67,15 +67,6 @@ type Sandbox interface {
 	Close() error
 }
 
-// Installer adds globals to a fresh VM.
-type Installer interface{ Install(vm *ekuma.VM) error }
-
-// InstallerFunc adapts a function to Installer.
-type InstallerFunc func(vm *ekuma.VM) error
-
-// Install calls f(vm).
-func (f InstallerFunc) Install(vm *ekuma.VM) error { return f(vm) }
-
 var (
 	// ErrDeadline reports that a call ran past limits.Call.Deadline or its
 	// context's deadline. The sandbox is poisoned afterwards.

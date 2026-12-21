@@ -95,8 +95,9 @@ func (s *sandbox) setup() (err error) {
 	if err != nil {
 		return fmt.Errorf("sandbox: globals shim: %w", err)
 	}
+	h := host{s}
 	logFn := vm.FuncOf("log", func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
-		s.log.Log(ctx, slog.Level(args[0].Int()), args[1].String())
+		h.Log().Log(ctx, slog.Level(args[0].Int()), args[1].String())
 		return ekuma.Undefined(), nil
 	})
 	addTimer := vm.FuncOf("addTimer", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
@@ -105,10 +106,10 @@ func (s *sandbox) setup() (err error) {
 			ms = 0
 		}
 		delay := time.Duration(min(ms, float64(maxDelay/time.Millisecond)) * float64(time.Millisecond))
-		return s.addTimer(args[0], delay, args[2].Bool()), nil
+		return h.SetTimer(args[0], delay, args[2].Bool()), nil
 	})
 	clearTimer := vm.FuncOf("clearTimer", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
-		s.clearTimer(args[0].Int())
+		h.ClearTimer(args[0].Int())
 		return ekuma.Undefined(), nil
 	})
 	if _, err := install.Invoke(ctx, logFn, addTimer, clearTimer); err != nil {
@@ -116,7 +117,7 @@ func (s *sandbox) setup() (err error) {
 	}
 
 	for i, g := range s.cfg.Globals {
-		if err := g.Install(vm); err != nil {
+		if err := g.Install(h); err != nil {
 			return fmt.Errorf("sandbox: Globals[%d]: %w", i, err)
 		}
 	}
