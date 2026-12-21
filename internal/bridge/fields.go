@@ -24,7 +24,7 @@ func StructFields(t reflect.Type) []Field {
 	var all []Field
 	collectFields(t, "", 0, map[reflect.Type]bool{}, &all)
 
-	best := map[string]int{} // name -> index in all of the shallowest field
+	best := map[string]int{}
 	count := map[[2]any]int{}
 	for i, f := range all {
 		count[[2]any{f.Name, f.Depth}]++

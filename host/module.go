@@ -15,12 +15,11 @@
 // Each function returns a Promise in JavaScript. The Go function runs on its
 // own goroutine with the context of the JavaScript call that made it, which
 // carries that call's deadline and values and ends when the call ends. A Go
-// error rejects the promise with a HostError (exported by the library module
-// "ajar:host"). If the error, or one it wraps, has a Code() string method
-// (found with errors.As), the HostError has that code and the error's full
-// text as its message. Otherwise its code is "ERR_HOST" and its message is
-// "host function failed", so internal details stay in Go. A panic poisons the
-// sandbox.
+// error rejects the promise with a HostError, exported by the library module
+// "ajar:host". If the error, or one it wraps, has a Code() string method, the
+// HostError has that code and the error's full text as its message. Otherwise
+// its code is "ERR_HOST" and its message is "host function failed", so
+// internal details stay in Go. A panic poisons the sandbox.
 package host
 
 import (
@@ -44,8 +43,8 @@ type Binding struct {
 
 // Fn prepares f to be called from JavaScript with one argument decoded into
 // A, resolving with R encoded as JSON. A struct{} A means the function takes
-// no argument; a struct{} R means it resolves to undefined. Fn panics if A or
-// R cannot cross the bridge, such as a channel or function type.
+// no argument, and a struct{} R means it resolves to undefined. Fn panics if A
+// or R cannot cross the bridge, such as a channel or function type.
 func Fn[A, R any](f func(ctx context.Context, a A) (R, error)) Binding {
 	in, out := reflect.TypeFor[A](), reflect.TypeFor[R]()
 	if err := bridge.CheckType(in); err != nil {
@@ -79,7 +78,7 @@ type argError struct{ err error }
 func (e *argError) Error() string { return e.err.Error() }
 
 // Module is a host module under construction. Build it, then install it in
-// any number of sandboxes; it must not change once installed.
+// any number of sandboxes. It must not change once installed.
 type Module struct {
 	name    string
 	members []member
@@ -94,7 +93,7 @@ type member struct {
 }
 
 // NewModule starts a module importable as name, such as "app:geo". Library
-// modules use the "ajar:" prefix; consumer modules conventionally use "app:".
+// modules use the "ajar:" prefix, and consumer modules usually use "app:".
 func NewModule(name string) *Module { return &Module{name: name, names: map[string]bool{}} }
 
 // Name returns the module's import specifier.
@@ -177,15 +176,12 @@ func (m *Module) Install(h sandbox.Host) error {
 	return h.DefineModule(m.name, vm.NewSyntheticModule(m.name, exports))
 }
 
-// goCall is the Go side of one exported function. It receives the argument's
-// JSON, charges the call's budget, reports the call as a Host.Effect named
-// "module.function" with the argument's JSON, and returns a promise of the
-// result envelope that the function's JavaScript wrapper passes to received
-// and unpacks.
+// goCall is the Go side of one exported function. It returns a promise of the
+// result envelope, which the JavaScript wrapper passes to received.
 func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
-	return func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
+	return func(callCtx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 		arg := args[0].String()
-		budget := limits.FromContext(ctx)
+		budget := limits.FromContext(callCtx)
 		if err := budget.HostCall(); err != nil {
 			return envelope(nil, err), nil
 		}
@@ -194,18 +190,16 @@ func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
 		}
 		h.Effect(name, arg)
 		return h.Go(func(context.Context) (any, error) {
-			// ctx is the JavaScript call's context: its deadline and values
-			// apply, and it ends with the call, Close or poisoning.
-			out, err := b.call(ctx, []byte(arg))
+			out, err := b.call(callCtx, []byte(arg))
 			return envelope(out, err), nil
 		}), nil
 	}
 }
 
-// received charges a result's bytes to the budget of the request running as
-// the result reaches JavaScript, and replaces the result with the limit's
-// error if they are over. It runs on the owner goroutine, in the order
-// results settle, which a journal records, so a replay charges the same.
+// received charges a result's bytes to the budget of the request running when
+// the result reaches JavaScript, and swaps in the limit's error if it is over.
+// It runs on the owner goroutine in settle order, which a journal records, so
+// a replay charges the same.
 func received(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 	if env := args[0].String(); strings.HasPrefix(env, resultPrefix) {
 		if err := limits.FromContext(ctx).Bridge(len(env) - len(resultPrefix) - len("}")); err != nil {
@@ -241,8 +235,6 @@ func envelope(out []byte, err error) string {
 		Message string `json:"message"`
 		Code    string `json:"code,omitempty"`
 	}
-	// Only an error that names its code is meant for JavaScript; any other
-	// error's text may carry internal details such as paths, so it stays in Go.
 	e := jsError{Name: "HostError", Message: genericHostMessage, Code: "ERR_HOST"}
 	if ae, ok := errors.AsType[*argError](err); ok {
 		e = jsError{Name: "TypeError", Message: bridge.ArgMessage(ae.err)}
@@ -258,10 +250,10 @@ func envelope(out []byte, err error) string {
 	return string(data)
 }
 
-// fnShim is the JavaScript side of the bridge. make(name, call) wraps a Go
-// function: it encodes the argument by the Contracts' rules, awaits the Go
-// result envelope, has received charge it, and decodes it or throws. parse
-// is the original JSON.parse.
+// fnShim is the JavaScript side of a host function. make(name, goCall) wraps
+// goCall in an async function that encodes the argument, has received charge
+// the result envelope, and decodes it or throws. parse is the original
+// JSON.parse.
 var fnShim = bridge.NewShim("ajar:host/fn", `(HostError, encode, received) => {
 	const { parse } = JSON;
 	const fail = (e) => e.name === "TypeError" ? new TypeError(e.message) : new HostError(e.message, e.code);

@@ -14,8 +14,8 @@ import (
 // DTS returns TypeScript declarations for the module, generated from the Go
 // types of its functions and constants:
 //
-//   - A named Go struct becomes an exported interface; an anonymous one is
-//     written inline. Members follow the json tags, and omitempty or omitzero
+//   - A named Go struct becomes an exported interface, and an anonymous one
+//     is written inline. Members follow the json tags, and omitempty or omitzero
 //     members are optional.
 //   - Pointers are T | null, slices T[], maps Record<string, T>, []byte and
 //     time.Duration string, interfaces unknown, and types with their own JSON
@@ -62,7 +62,7 @@ func LibDTS() string {
 declare module "ajar:host" {
   /**
    * The error a host function rejects with when its Go function fails. When the
-   * Go error has a Code(), message is its text; otherwise message is
+   * Go error has a Code(), message is its text. Otherwise message is
    * "host function failed".
    */
   export class HostError extends Error {

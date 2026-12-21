@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: MIT
 
-// Package bridge carries values between Go and JavaScript as JSON, by the
-// Contracts' rules, for the host and gostd packages.
+// Package bridge carries values between Go and JavaScript as JSON, for the
+// host and gostd packages. The Go side is encoding/json/v2 with these number
+// rules added:
+//
+//   - 64-bit integer kinds (int, int64, uint, uint64, uintptr) and *big.Int
+//     encode as numbers while they are safe integers in JavaScript
+//     (|v| <= 2^53-1), and as decimal strings beyond that.
+//   - Every integer kind and *big.Int also decodes from a decimal string,
+//     which is how JavaScript sends a BigInt.
+//   - time.Duration, which json/v2 has no default for, crosses as its Go
+//     string form, such as "1.5s".
 package bridge
 
 import (
@@ -15,19 +24,7 @@ import (
 	"time"
 )
 
-// The Go side of the JSON bridge is encoding/json/v2 with the Contracts'
-// number rules added:
-//
-//   - 64-bit integer kinds (int, int64, uint, uint64, uintptr), and *big.Int,
-//     encode as numbers while they are safe integers in JavaScript
-//     (|v| <= 2^53-1) and as decimal strings beyond that.
-//   - Every integer kind and *big.Int also decodes from a decimal string,
-//     which is how JavaScript sends a BigInt.
-//   - time.Duration, which json/v2 has no default for, crosses as its Go
-//     string form, such as "1.5s".
-//
-// The JavaScript side of the bridge is in js.go.
-
+// maxSafe is JavaScript's Number.MAX_SAFE_INTEGER.
 const maxSafe = 1<<53 - 1
 
 // Types the bridge treats specially.
@@ -38,8 +35,6 @@ var (
 )
 
 var (
-	// Deterministic sorts map keys, so the same value always crosses as the
-	// same JSON (the design's deterministic runs depend on it).
 	marshalOpts = json.JoinOptions(json.WithMarshalers(json.MarshalToFunc(marshalSpecial)), json.Deterministic(true))
 	decodeOpts  = json.WithUnmarshalers(json.UnmarshalFromFunc(unmarshalSpecial))
 )
@@ -50,12 +45,12 @@ func Marshal(v any) ([]byte, error) { return json.Marshal(v, marshalOpts) }
 // Unmarshal decodes JSON from JavaScript into v.
 func Unmarshal(data []byte, v any) error { return json.Unmarshal(data, v, decodeOpts) }
 
-// marshalSpecial receives a pointer to every value being encoded and handles
-// the types the Contracts treat specially; it defers the rest to json/v2.
+// marshalSpecial receives a pointer to every value being encoded. It encodes
+// the types the bridge treats specially and defers the rest to json/v2.
 func marshalSpecial(enc *jsontext.Encoder, p any) error {
 	v := reflect.ValueOf(p).Elem()
 	if stringified(enc) {
-		return errors.ErrUnsupported // a `json:",string"` field keeps its own encoding
+		return errors.ErrUnsupported
 	}
 	switch {
 	case v.Type() == DurationType:
@@ -155,8 +150,8 @@ type valueError string
 
 func (e valueError) Error() string { return string(e) }
 
-// ArgMessage describes an argument that did not decode, in stable words of
-// the bridge's own rather than json/v2's, whose wording may change.
+// ArgMessage describes an argument that did not decode. It uses its own words
+// because json/v2's error text may change.
 func ArgMessage(err error) string {
 	se, ok := errors.AsType[*json.SemanticError](err)
 	if !ok {
@@ -186,7 +181,7 @@ func readString(dec *jsontext.Decoder) (string, error) {
 	return tok.String(), nil
 }
 
-// CheckType reports whether t can cross the bridge, so that a bad binding
+// CheckType returns an error if t cannot cross the bridge, so a bad binding
 // fails when it is declared rather than when it is first called.
 func CheckType(t reflect.Type) error { return checkTypeSeen(t, map[reflect.Type]bool{}) }
 

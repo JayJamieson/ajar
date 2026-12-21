@@ -17,9 +17,9 @@ import (
 
 // Logger returns a logger whose handler is l's, with every call into it
 // recovered. A record whose handling panics is dropped. The first panic is
-// reported to os.Stderr, as it is when the report is written, directly and
-// not through slog, so a report cannot panic or recurse; later panics are
-// dropped without a report.
+// reported to os.Stderr as it is at that moment, written directly rather than
+// through slog so the report cannot panic or recurse. Later panics are dropped
+// without a report.
 func Logger(l *slog.Logger) *slog.Logger {
 	return slog.New(&handler{h: l.Handler(), once: &once{w: func() io.Writer { return os.Stderr }}})
 }

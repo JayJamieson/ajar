@@ -77,8 +77,8 @@ var libShim = NewShim("ajar:host", `() => {
 	return HostError;
 }`)
 
-// Encoder returns a JavaScript function encode(v) that writes v as JSON by
-// the Contracts' rules: a BigInt as a decimal string, an ArrayBuffer or typed
+// Encoder returns a JavaScript function encode(v) that writes v as JSON for
+// the bridge: a BigInt as a decimal string, an ArrayBuffer or typed
 // array as base64, and undefined at the top level as null. A Map, Set or
 // symbol throws TypeError, and so does a cycle, through JSON.stringify.
 func Encoder(ctx context.Context, vm *ekuma.VM) (ekuma.Value, error) {

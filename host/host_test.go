@@ -42,7 +42,7 @@ type codeErr struct{ code, msg string }
 func (e codeErr) Error() string { return e.msg }
 func (e codeErr) Code() string  { return e.code }
 
-// geoModule is the design's typed-binding example, plus an error path.
+// geoModule is the package doc's example module, plus error paths.
 func geoModule() *host.Module {
 	return host.NewModule("app:geo").
 		Func("distance", host.Fn(func(_ context.Context, a DistanceArgs) (float64, error) {
@@ -112,7 +112,7 @@ func TestModuleFunctionsConstantsAndErrors(t *testing.T) {
 	}
 }
 
-// Bridge types for the contract table.
+// Wide has a field of each type the bridge treats specially.
 type Wide struct {
 	I64  int64
 	U64  uint64

@@ -2,9 +2,6 @@
 
 package host_test
 
-// The M1 demo criteria from docs/M1.md: a typed Go binding is called from
-// JavaScript, and its generated .d.ts type-checks against the same script.
-
 import (
 	"strings"
 	"testing"
@@ -17,8 +14,8 @@ import (
 	"github.com/JayJamieson/ajar/source"
 )
 
-// sampleJS runs in the sandbox (demo 1) and is type-checked by tsc against
-// the generated declarations (demo 2).
+// sampleJS runs in the sandbox and is type-checked by tsc against the
+// generated declarations.
 const sampleJS = `// @ts-check
 import { distance, locate, earthRadiusKm } from "app:geo";
 import { HostError } from "ajar:host";
@@ -47,8 +44,7 @@ export function radius() {
 }
 `
 
-// Demo 1: a typed Go binding is called from JavaScript.
-func TestDemo1TypedBindingFromJS(t *testing.T) {
+func TestTypedBindingFromJS(t *testing.T) {
 	leakcheck.Check(t)
 	dir := sbtest.WriteDir(t, map[string]string{"sample.js": sampleJS})
 	sb := sbtest.New(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{geoModule()}})
@@ -67,9 +63,9 @@ func TestDemo1TypedBindingFromJS(t *testing.T) {
 	}
 }
 
-// Demo 2: the generated .d.ts type-checks against the sample script, and a
-// copy of it with a wrong argument type does not.
-func TestDemo2DTSTypeChecks(t *testing.T) {
+// The generated .d.ts type-checks against the sample script, and a copy with
+// a wrong argument type does not.
+func TestSampleDTSTypeChecks(t *testing.T) {
 	tsc := tsctest.Find(t)
 	dts := geoModule().DTS() + "\n" + LibAndShapes()
 

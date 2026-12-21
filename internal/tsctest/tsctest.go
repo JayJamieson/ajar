@@ -21,8 +21,8 @@ const Version = "7.1.2"
 
 // Find returns the command that runs tsc: $AJAR_TSC if set, else npx
 // fetching TypeScript. Without Node, or when npx cannot fetch TypeScript, it
-// skips the test, unless $AJAR_REQUIRE_TSC is set, as CI sets it, in which
-// case it fails. A set but broken $AJAR_TSC always fails.
+// skips the test, or fails it if $AJAR_REQUIRE_TSC is set. A set but broken
+// $AJAR_TSC always fails.
 func Find(t *testing.T) []string {
 	t.Helper()
 	skip := t.Skip

@@ -13,17 +13,7 @@ import (
 // DTS turns Go types into TypeScript types for one declare module block. It
 // names each named struct once, as an exported interface, and adds a NameInput
 // interface for a struct whose argument form differs from its result form.
-//
-//   - A named Go struct becomes an exported interface; an anonymous one is
-//     written inline. Members follow the json tags, and omitempty or omitzero
-//     members are optional.
-//   - Pointers are T | null, slices T[], maps Record<string, T>, []byte and
-//     time.Duration string, interfaces unknown, and types with their own JSON
-//     or text encoding unknown or string.
-//   - JavaScript may send more than Go returns for the 64-bit integer kinds
-//     (int, int64, uint, uint64, uintptr) and *big.Int
-//     (number | bigint | string in, number | string out) and time.Time
-//     (string | Date in, string out).
+// host.DTS documents the mapping.
 type DTS struct {
 	names   map[reflect.Type]string // interface name of each named struct
 	taken   map[string]reflect.Type
@@ -115,7 +105,7 @@ func (g *DTS) body(t reflect.Type, in, inline bool) string {
 	}
 	members := make([]string, len(fields))
 	for i, f := range fields {
-		typ := "string" // `json:",string"`
+		typ := "string"
 		if !f.Str {
 			typ = g.Type(f.Type, in)
 		}
