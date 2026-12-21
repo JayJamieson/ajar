@@ -19,7 +19,8 @@ import (
 //   - Pointers are T | null, slices T[], maps Record<string, T>, []byte and
 //     time.Duration string, interfaces unknown, and types with their own JSON
 //     or text encoding unknown or string.
-//   - JavaScript may send more than Go returns for int64, uint64, *big.Int
+//   - JavaScript may send more than Go returns for the 64-bit integer kinds
+//     (int, int64, uint, uint64, uintptr) and *big.Int
 //     (number | bigint | string in, number | string out) and time.Time
 //     (string | Date in, string out). A struct that contains one of these
 //     gets a second interface, NameInput, for argument positions.
@@ -132,10 +133,10 @@ func (g *dtsGen) expr(t reflect.Type, in bool) string {
 		return "boolean"
 	case reflect.String:
 		return "string"
-	case reflect.Int64, reflect.Uint64:
+	case reflect.Int, reflect.Int64, reflect.Uint, reflect.Uint64, reflect.Uintptr:
 		return pick(in, "number | bigint | string", "number | string")
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Uint, reflect.Uint8,
-		reflect.Uint16, reflect.Uint32, reflect.Uintptr, reflect.Float32, reflect.Float64:
+	case reflect.Int8, reflect.Int16, reflect.Int32, reflect.Uint8, reflect.Uint16, reflect.Uint32,
+		reflect.Float32, reflect.Float64:
 		return "number"
 	case reflect.Interface:
 		return "unknown"
@@ -221,7 +222,7 @@ func (g *dtsGen) differ(t reflect.Type) bool {
 	case t == durationType || custom(t) != "":
 	default:
 		switch t.Kind() {
-		case reflect.Int64, reflect.Uint64:
+		case reflect.Int, reflect.Int64, reflect.Uint, reflect.Uint64, reflect.Uintptr:
 			v = true
 		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
 			v = g.differ(t.Elem())

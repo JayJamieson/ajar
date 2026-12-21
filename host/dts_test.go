@@ -68,11 +68,12 @@ func TestDTSShapes(t *testing.T) {
 		"export interface EventInput {\n    id: number | bigint | string;\n    at: string | Date;\n    tags: Record<string, string>;\n    payload?: unknown;\n    count: string;\n    big: number | bigint | string | null;\n    \"odd-name\": boolean;\n    source: string;\n  }",
 		"export interface Event {\n    id: number | string;\n    at: string;",
 		"export function record(args: EventInput): Promise<Event[]>;",
-		"export interface Pair_int {\n    First: number;\n    Second: number;\n  }",
-		"export function pair(args: Pair_int): Promise<{ sum: number; bytes: string; wait: string[]; }>;",
+		// Go int follows the 64-bit rule, so Pair[int] in an argument is Pair_intInput.
+		"export interface Pair_intInput {\n    First: number | bigint | string;\n    Second: number | bigint | string;\n  }",
+		"export function pair(args: Pair_intInput): Promise<{ sum: number | string; bytes: string; wait: string[]; }>;",
 		"export function anything(args?: unknown): Promise<Record<string, (number | string | null)[]>>;",
 		"export const version: string;",
-		"export const limits: Record<string, number>;",
+		"export const limits: Record<string, number | string>;",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("DTS lacks:\n%s\n--- in ---\n%s", want, got)

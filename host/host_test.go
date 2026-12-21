@@ -57,7 +57,7 @@ func geoModule() *host.Module {
 		Func("plain", host.Fn(func(context.Context, struct{}) (struct{}, error) {
 			return struct{}{}, errors.New("open /srv/secret/config.yaml: permission denied")
 		})).
-		Const("earthRadiusKm", 6371)
+		Const("earthRadiusKm", 6371.0)
 }
 
 func newGeo(t *testing.T, cfg sandbox.Config, mainJS string) sandbox.Sandbox {
@@ -143,12 +143,16 @@ func TestBridgeContract(t *testing.T) {
 		Func("any", echo[any]()).
 		Func("ptr", echo[*Point]()).
 		Func("bytes", echo[[]byte]()).
+		Func("ints", echo[[]int]()).
 		Func("big", host.Fn(func(context.Context, struct{}) (map[string]any, error) {
 			return map[string]any{
 				"safe":   int64(1<<53 - 1),
 				"unsafe": int64(1<<53 + 1),
 				"neg":    int64(-(1 << 60)),
 				"u":      uint64(math.MaxUint64),
+				"int":    int(1<<53 + 1),
+				"intS":   int(-7),
+				"uint":   uint(1 << 60),
 				"bigS":   big.NewInt(42),
 				"bigL":   new(big.Int).Lsh(big.NewInt(1), 100),
 				"f":      1.5,
@@ -162,6 +166,7 @@ func TestBridgeContract(t *testing.T) {
 			Raw: new Uint8Array([1, 2, 255]), Any: { keep: 1, gone: undefined, fn() {} }, tag: "77",
 		});
 		export const bytesFromString = () => b.bytes("AQL/");
+		export const ints = () => b.ints([1, 9007199254740993n, -9007199254740993n]);
 		export const big = () => b.big();
 		export const topUndefined = async () => [await b.ptr(undefined), await b.ptr()];
 		export async function rejects() {
@@ -191,11 +196,15 @@ func TestBridgeContract(t *testing.T) {
 		t.Errorf("Go saw %+v", w)
 	}
 
+	if got := sbtest.Call(t, sb, "ints"); got != `[1,"9007199254740993","-9007199254740993"]` {
+		t.Errorf("ints = %s", got)
+	}
 	if got := sbtest.Call(t, sb, "bytesFromString"); got != `"AQL/"` {
 		t.Errorf("bytes = %s", got)
 	}
-	want = `{"bigL":"1267650600228229401496703205376","bigS":42,"f":1.5,"neg":"-1152921504606846976",` +
-		`"safe":9007199254740991,"u":"18446744073709551615","unsafe":"9007199254740993"}`
+	want = `{"bigL":"1267650600228229401496703205376","bigS":42,"f":1.5,"int":"9007199254740993","intS":-7,` +
+		`"neg":"-1152921504606846976","safe":9007199254740991,"u":"18446744073709551615","uint":"1152921504606846976",` +
+		`"unsafe":"9007199254740993"}`
 	if got := sbtest.Call(t, sb, "big"); got != want {
 		t.Errorf("big() =\n%s\nwant\n%s", got, want)
 	}

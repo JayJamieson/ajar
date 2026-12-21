@@ -16,9 +16,9 @@ import (
 // The Go side of the JSON bridge is encoding/json/v2 with the Contracts'
 // number rules added:
 //
-//   - int64 and uint64 kinds, and *big.Int, encode as numbers while they are
-//     safe integers in JavaScript (|v| <= 2^53-1) and as decimal strings
-//     beyond that.
+//   - 64-bit integer kinds (int, int64, uint, uint64, uintptr), and *big.Int,
+//     encode as numbers while they are safe integers in JavaScript
+//     (|v| <= 2^53-1) and as decimal strings beyond that.
 //   - Every integer kind and *big.Int also decodes from a decimal string,
 //     which is how JavaScript sends a BigInt.
 //   - time.Duration, which json/v2 has no default for, crosses as its Go
@@ -66,11 +66,11 @@ func marshalSpecial(enc *jsontext.Encoder, p any) error {
 			return enc.WriteToken(jsontext.Int(b.Int64()))
 		}
 		return enc.WriteToken(jsontext.String(b.String()))
-	case v.Kind() == reflect.Int64:
+	case v.Kind() == reflect.Int64 || v.Kind() == reflect.Int:
 		if n := v.Int(); !safe(n) {
 			return enc.WriteToken(jsontext.String(strconv.FormatInt(n, 10)))
 		}
-	case v.Kind() == reflect.Uint64:
+	case v.Kind() == reflect.Uint64 || v.Kind() == reflect.Uint || v.Kind() == reflect.Uintptr:
 		if n := v.Uint(); n > maxSafe {
 			return enc.WriteToken(jsontext.String(strconv.FormatUint(n, 10)))
 		}
