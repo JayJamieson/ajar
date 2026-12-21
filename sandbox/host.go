@@ -78,6 +78,12 @@ type Host interface {
 	// must not block on anything that needs the sandbox. A panic in f is
 	// logged and does not stop the other cleanups.
 	Cleanup(f func())
+	// Effect reports something the script did to the world outside the VM,
+	// such as a console line or a host call and its argument. Call it on the
+	// owner goroutine when the effect happens. A sandbox with a
+	// Config.Journal records it, and Replay checks that the replayed run
+	// reports the same effect at the same point. Otherwise it does nothing.
+	Effect(name, data string)
 }
 
 // host implements Host for one sandbox.
@@ -105,4 +111,5 @@ func (h host) Go(work func(ctx context.Context) (any, error)) ekuma.Value {
 func (h host) GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
 	return h.s.goAsync(work, blocked)
 }
-func (h host) Cleanup(f func()) { h.s.cleanups = append(h.s.cleanups, f) }
+func (h host) Cleanup(f func())         { h.s.cleanups = append(h.s.cleanups, f) }
+func (h host) Effect(name, data string) { h.s.effect(name, data) }

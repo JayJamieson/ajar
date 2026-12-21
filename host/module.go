@@ -166,7 +166,7 @@ func (m *Module) Install(h sandbox.Host) error {
 			exports[mem.name] = v
 			continue
 		}
-		call := vm.FuncOf(mem.name, goCall(h, mem.binding))
+		call := vm.FuncOf(mem.name, goCall(h, m.name+"."+mem.name, mem.binding))
 		fn, err := helpers.Call(ctx, "make", mem.name, call)
 		if err != nil {
 			return fmt.Errorf("host: %s.%s: %w", m.name, mem.name, err)
@@ -177,9 +177,10 @@ func (m *Module) Install(h sandbox.Host) error {
 }
 
 // goCall is the Go side of one exported function. It receives the argument's
-// JSON, charges the call's budget, and returns a promise of the result
-// envelope that the function's JavaScript wrapper unpacks.
-func goCall(h sandbox.Host, b *Binding) ekuma.Func {
+// JSON, charges the call's budget, reports the call as a Host.Effect named
+// "module.function" with the argument's JSON, and returns a promise of the
+// result envelope that the function's JavaScript wrapper unpacks.
+func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
 	return func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 		arg := args[0].String()
 		budget := limits.FromContext(ctx)
@@ -189,6 +190,7 @@ func goCall(h sandbox.Host, b *Binding) ekuma.Func {
 		if err := budget.Bridge(len(arg)); err != nil {
 			return envelope(nil, err), nil
 		}
+		h.Effect(name, arg)
 		return h.Go(func(context.Context) (any, error) {
 			// ctx is the JavaScript call's context: its deadline and values
 			// apply, and it ends with the call, Close or poisoning.

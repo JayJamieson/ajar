@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,12 +33,16 @@ func Core() sandbox.Installer {
 // Console installs console.log, info, warn, error and debug. They write to
 // the sandbox's logger at Info, Info, Warn, Error and Debug, with the
 // arguments formatted into the message: strings as they are, errors as their
-// stack, objects as JSON where possible.
+// stack, objects as JSON where possible. Each line is also reported as a
+// Host.Effect named "console." and the level in lower case, such as
+// "console.warn".
 func Console() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
 		log := vm.FuncOf("log", func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
-			h.Log().Log(ctx, slog.Level(args[0].Int()), args[1].String())
+			level, msg := slog.Level(args[0].Int()), args[1].String()
+			h.Effect("console."+strings.ToLower(level.String()), msg)
+			h.Log().Log(ctx, level, msg)
 			return ekuma.Undefined(), nil
 		})
 		return run(vm, &consoleShim, log)
