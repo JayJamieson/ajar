@@ -269,6 +269,12 @@ func (wg *WaitGroup) add(delta int) error {
 	return nil
 }
 
+func (wg *WaitGroup) isZero() bool {
+	wg.mu.Lock()
+	defer wg.mu.Unlock()
+	return wg.n == 0
+}
+
 // Wait waits until the counter is zero, or returns ctx's cause if ctx ends
 // first.
 func (wg *WaitGroup) Wait(ctx context.Context) error {

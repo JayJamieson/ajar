@@ -244,7 +244,7 @@ func TestContext(t *testing.T) {
 	}
 }
 
-func TestChan(t *testing.T) {
+func TestGoChan(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := context.Background()
 	ch := gostd.NewChan[int](2)

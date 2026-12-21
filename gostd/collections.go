@@ -46,6 +46,19 @@ func (s *Slice[T]) At(i int) (v T, ok bool) {
 	return s.s[i], true
 }
 
+// at is At with a negative i counting back from the end, as Array.prototype.at.
+func (s *Slice[T]) at(i int) (v T, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i < 0 {
+		i += len(s.s)
+	}
+	if i < 0 || i >= len(s.s) {
+		return v, false
+	}
+	return s.s[i], true
+}
+
 // Set replaces the value at index i and returns the old one. ok is false,
 // and nothing changes, if i is out of range.
 func (s *Slice[T]) Set(i int, v T) (old T, ok bool) {
