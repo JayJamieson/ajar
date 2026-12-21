@@ -104,6 +104,7 @@ func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, erro
 		dec:    json.NewDecoder(journal),
 		ops:    map[uint64]*ekuma.PromiseResolver{},
 		active: map[int]*request{},
+		local:  time.Local,
 	}
 	hdr, err := p.header()
 	if err != nil {
@@ -446,7 +447,6 @@ func (p *replayer) request() *request {
 // hostDefaults gives vm the time zone and default locale that the recorded
 // VM took from its host.
 func (p *replayer) hostDefaults(vm *ekuma.VM) error {
-	p.local = time.Local
 	if p.hdr.TZ != "" {
 		loc, err := time.LoadLocation(p.hdr.TZ)
 		if err != nil {
