@@ -392,18 +392,23 @@ func TestReviewHugeDeadlineKillsEveryCall(t *testing.T) {
 // json.Unmarshal makes, the decoded message, and the handler's output. A
 // child limited to 256 MiB makes the parent's heap grow by several times
 // the size of one console line, per child, however small the parent's own
-// work. This measures the parent's peak heap growth for one 32 MiB line:
-// 175 MiB when measured. (A 60 MiB result grew it by 179 MiB.)
+// work. Measured without -race: a 16 MiB line grew the parent's heap by
+// 87 MiB at its peak, a 32 MiB line (the largest a 256 MiB child could log)
+// by 175 MiB, and a 60 MiB Call result by 179 MiB.
 func TestReviewConsoleLineCostsTheParent(t *testing.T) {
 	leakcheck.Check(t)
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Log: log})
+	// 512 MiB so that a race build's child, whose shadow memory counts too,
+	// can build the line; without -race a 256 MiB child logs 32 MiB lines.
+	sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{MemoryLimit: 512 << 20, Log: log})
 	sbtest.Load(t, sb, "review.js")
 	sbtest.Call(t, sb, "count")
-	const line = 32 << 20 // about the largest a child limited to 256 MiB can log
+	const line = 16 << 20
 	var peak uint64
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(stop)
 	before := heapBytes()
 	wg.Go(func() {
 		for {
@@ -417,9 +422,11 @@ func TestReviewConsoleLineCostsTheParent(t *testing.T) {
 			}
 		}
 	})
-	sbtest.Call(t, sb, "shout", line>>20)
-	close(stop)
-	wg.Wait()
+	_, err := sb.Call(sbtest.Context(t), "shout", sbtest.Args(t, line>>20)...)
+	if err != nil {
+		t.Fatalf("shout: %v", err)
+	}
+	stop <- struct{}{}
 	grew := int64(peak) - int64(before)
 	t.Logf("one %d MiB console line grew the parent's heap by %d MiB at its peak", line>>20, grew>>20)
 	if grew > 2*line {
