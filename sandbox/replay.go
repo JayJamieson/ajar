@@ -33,7 +33,7 @@ type Outcome struct {
 // journal.
 type Divergence struct {
 	Line    int    // the journal line, from 1, that the replay did not repeat
-	Request int    // the request being replayed, numbered from 1 in the order the owner took them; 0 between requests
+	Request int    // the request being replayed, numbered from 1 in the order the owner took them, or 0 between requests
 	Want    string // that line, or "the end of the journal"
 	Got     string // what the replay did instead
 }
@@ -53,62 +53,51 @@ var errPastDeadline = errors.New("sandbox: replay ran past the recorded deadline
 
 // backstop is how long a replay lets a request run that had dl left until its
 // deadline when recorded. A replay runs no Go work, so it is rarely slower
-// than its recording; the margin covers a slower machine or the race detector.
+// than its recording. The margin covers a slower machine or the race detector.
 func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Millisecond }
 
-// Replay repeats a run recorded through Config.Journal and checks that it does
-// the same: each clock and random read, Go result and event-loop decision
-// falls at the same point, each effect repeats with the same data, and each
-// request returns the same result, or an error with the same text.
+// Replay repeats a run recorded through Config.Journal and checks that it
+// does the same: each clock and random read, Go result and event-loop
+// decision falls at the same point, each Host.Effect repeats with the same
+// data, and each request returns the same result or an error with the same
+// text. Other output, such as Host.Log lines, is not compared. A request
+// that its deadline or context stopped inside JavaScript stops in the replay
+// at the first context check after its last recorded event, so a later host
+// function that reports no effect may not run. Report output through
+// Host.Effect to have it compared.
 //
-// Only effects and results are compared. Other output, such as lines a
-// host function logs through Host.Log, is not, and a replay may miss some:
-// a request stopped inside JavaScript by its deadline or context stops in
-// the replay as soon as Ekuma checks its context after the request's last
-// recorded event, so a later host function that reports no effect may not
-// run. Report output through Host.Effect to have it compared.
+// Replay never runs Go work. Host functions are called, but the work they
+// pass to Host.Go is not, and each recorded result settles its promise where
+// it settled before. cfg gives the Source, Globals, Log and Cache, and
+// Globals must be the recorded installers in the same order. Clock, Rand,
+// Limits and Journal are ignored because the journal supplies them. An empty
+// Name means the recorded name. The VM takes the recording's time zone and
+// default locale, so import time/tzdata where the system has no zone
+// database.
 //
-// The whole replay runs on a new sandbox's owner goroutine, and it never runs
-// Go work: host functions are called, but the work they pass to Host.Go is
-// not, and the recorded result settles its promise where it settled when
-// recorded. A request that a deadline or cancellation stopped stops at the
-// same point. cfg gives the Source, Globals, Log and Cache, and Globals must
-// be the installers that were recorded, in the same order. Its Clock, Rand,
-// Limits and Journal are not used: the journal supplies the readings and the
-// limits. An empty Name means the recorded name. The VM takes the time zone
-// and default locale that the recording's VM took from its host, so the
-// replay must be able to load that zone: import time/tzdata where the system
-// has no zone database.
+// A request recorded with a deadline, its context's or Limits.Deadline, gets
+// twice that time plus 250ms of real time. Running longer without reaching
+// its recorded end is a Divergence. A request recorded without a deadline is
+// unbounded, so pass a ctx with a deadline to bound it.
 //
-// A request that had a deadline when recorded, its context's or
-// Limits.Deadline, gets twice that time plus 250ms of real time in the
-// replay. One that runs longer without reaching the end the journal records
-// for it is a Divergence: the replay ran past the recorded deadline. A
-// request recorded without a deadline has no such bound, so give Replay a
-// ctx with a deadline to bound it.
+// Ekuma backs WeakRef and FinalizationRegistry with Go weak pointers and
+// cleanups, and the collector's timing is not recorded. A run that depends
+// on it diverges unless the collector happens to run at the same points.
 //
-// What a script sees of Go's garbage collector is not recorded: Ekuma backs
-// WeakRef and FinalizationRegistry with Go weak pointers and cleanups. A run
-// that depends on when the collector ran replays as a Divergence where the
-// replay first differs, unless its collector happens to run at the same
-// points.
+// Replay returns an Outcome for each request it finished, in the order they
+// returned. At the first difference it stops and returns a *Divergence with
+// the outcomes so far. A journal that ends before the run does is a
+// Divergence whose Want is "the end of the journal". An unreadable journal
+// is an error, and so is ctx ending first, which returns its cause.
 //
-// Replay returns an Outcome for each request the replay finished, in the
-// order they returned. At the first difference it stops and returns a
-// *Divergence, with the outcomes before it; a journal that ends
-// before the run does is a Divergence whose Want is "the end of the
-// journal". A journal that cannot be read is an error, and so is ctx ending
-// first, which returns its cause.
-//
-// Replay reads the journal on a goroutine of its own, so a journal that
-// blocks never holds the replay, and ctx still ends it. The caller owns the
-// journal, and Replay never closes it or changes it, except when Replay
-// returns with a Read of it still in progress 50ms later. Then, to end the
-// goroutine in that Read, it sets a read deadline in the past if the
-// journal has SetReadDeadline (a net.Conn, or an *os.File pipe) and that
-// succeeds, and otherwise closes the journal if it is an io.Closer, and
-// waits up to 500ms for the Read to return. Only a journal with neither
-// method keeps its Read, and the goroutine in it, after Replay returns.
+// Replay reads the journal on its own goroutine, so a blocking journal never
+// holds the replay and ctx still ends it. Replay never closes or changes the
+// journal, except when a Read is still in progress 50ms after the replay
+// ends. Then it sets a read deadline in the past if the journal has
+// SetReadDeadline, as a net.Conn or an *os.File pipe does, or else closes it
+// if it is an io.Closer, and waits up to 500ms for the Read to return. A
+// journal with neither keeps its Read, and the goroutine in it, after Replay
+// returns.
 func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, error) {
 	r := newJournalReader(ctx, journal)
 	defer r.stop()
@@ -138,8 +127,8 @@ func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, erro
 	return p.outcomes, p.fail
 }
 
-// replayer feeds a journal to a sandbox's owner goroutine, which alone uses
-// it.
+// replayer feeds a journal to a sandbox's owner goroutine, the only goroutine
+// that touches it.
 type replayer struct {
 	s        *sandbox
 	ctx      context.Context
@@ -295,11 +284,11 @@ func causeErr(e *event) error {
 }
 
 // consume moves past the next event. If the event after it ends a request
-// that stopped in JavaScript, it ends that request's context now. Ekuma
-// checks contexts as each host function returns, so the replay stops no
-// later than the recording did, which left no event in between; the stopped
-// VM is never used again. If the journal ends before its close, the replay
-// stops now rather than run JavaScript that may never read another event.
+// that stopped in JavaScript, consume ends that request's context now. Ekuma
+// checks the context as each host function returns, so the replay stops no
+// later than the recording did. If the journal ends before its close line,
+// the replay diverges now rather than run JavaScript that may never read
+// another event.
 func (p *replayer) consume() {
 	k := p.ahead[0].e.K
 	p.ahead = p.ahead[1:]
@@ -695,11 +684,9 @@ func (r replayRand) Uint64() uint64 {
 	return binary.LittleEndian.Uint64(b[:])
 }
 
-// journalReader reads a journal on a goroutine of its own, so that a reader
-// that blocks, such as a pipe, never blocks the owner goroutine and ctx ends
-// the replay. When Replay returns with a Read still in progress, stop gives
-// it readGrace and then unblocks it if the reader allows (see giveUp). A
-// bare io.Reader whose Read never returns keeps that goroutine.
+// journalReader reads a journal on its own goroutine, so a blocking reader,
+// such as a pipe, never blocks the owner goroutine and ctx still ends the
+// replay.
 type journalReader struct {
 	ctx     context.Context
 	src     io.Reader

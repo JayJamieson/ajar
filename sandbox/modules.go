@@ -46,7 +46,7 @@ func (c *Cache) module(ctx context.Context, name, version string, code []byte) (
 	if ok {
 		return u, nil
 	}
-	// Parse outside the lock; a concurrent miss on the same key parses twice
+	// Parse outside the lock. A concurrent miss on the same key parses twice
 	// and keeps the first result.
 	u, err := ekuma.ParseUnboundModule(ctx, name, string(code))
 	if err != nil {
@@ -63,7 +63,7 @@ func (c *Cache) module(ctx context.Context, name, version string, code []byte) (
 
 // module returns the module record for a source path, creating it once per
 // sandbox as Ekuma's loader contract requires. It reads the source on the
-// owner goroutine; Load fetches the entry module off it (see entryModule).
+// owner goroutine.
 func (s *sandbox) module(ctx context.Context, name string) (*ekuma.Module, error) {
 	if m, ok := s.modules[name]; ok {
 		return m, nil
@@ -141,17 +141,12 @@ func (s *sandbox) bind(ctx context.Context, f *fetched) (*ekuma.Module, error) {
 	return m, nil
 }
 
-// entryModule returns the module record for Load's entry. Reading and
-// compiling it, which for a remote source is a network round trip, runs as
-// Go work off the owner goroutine, which meanwhile fires timers and settles
-// other Go work as it does while a call awaits. Only binding it runs on the
-// owner. The modules it imports statically are read when it is evaluated,
-// through the loader, on the owner goroutine.
-//
-// The fetch is a Go operation, so a journal records where it settled and a
-// replay settles it there too. A replay runs no Go work: once the fetch has
-// settled it reads the entry on the owner goroutine, and the journal's
-// module line checks its version.
+// entryModule returns the module record for Load's entry. It fetches the
+// entry as Go work, because a remote source may take a network round trip,
+// and binds it on the owner goroutine. Static imports load later through the
+// loader. A replay runs no Go work, so once the recorded fetch settles it
+// reads the entry on the owner goroutine and the journal's module line
+// checks its version.
 func (s *sandbox) entryModule(ctx context.Context, name string) (*ekuma.Module, error) {
 	if m, ok := s.modules[name]; ok {
 		return m, nil
@@ -247,8 +242,8 @@ func (s *sandbox) defineModule(name string, m *ekuma.Module) error {
 	return nil
 }
 
-// loadImport is the VM's module loader. Bare specifiers name host modules;
-// the rest are paths in the source.
+// loadImport is the VM's module loader. Bare specifiers name host modules,
+// and the rest are paths in the source.
 func (s *sandbox) loadImport(ctx context.Context, req ekuma.ModuleRequest) (*ekuma.Module, error) {
 	if isBare(req.Specifier) {
 		if m := s.hostModules[req.Specifier]; m != nil {

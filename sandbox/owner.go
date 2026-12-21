@@ -22,9 +22,8 @@ const (
 	methodRun  method = "Run"
 )
 
-// request is one Sandbox method call queued for the owner goroutine. It
-// describes the call as data, so that one constructor serves the methods
-// and anything that rebuilds a call from its description.
+// request is one Sandbox method call queued for the owner goroutine, held as
+// data so a replay can rebuild it from the journal.
 type request struct {
 	ctx  context.Context
 	m    method
@@ -35,7 +34,7 @@ type request struct {
 	done chan struct{}
 	n    int // number in the order the owner took requests, from 1
 
-	cancel context.CancelCauseFunc // a replay's: ends ctx where the journal says it ended
+	cancel context.CancelCauseFunc // set by a replay to end ctx where the journal says
 }
 
 func newRequest(ctx context.Context, m method, name string, args []json.RawMessage) *request {
@@ -209,8 +208,8 @@ func (s *sandbox) poison(cause error) error {
 		pe := s.poisonErr.Load()
 		s.endLife(pe)
 		s.log.Warn("sandbox poisoned", "cause", cause)
-		// Timers and module records belong to the dead VM; drop them now so a
-		// poisoned sandbox that is never closed holds nothing.
+		// Timers belong to the dead VM. Drop them now so a poisoned sandbox
+		// that is never closed does not hold them.
 		s.timers = nil
 		clear(s.timerByID)
 		s.runCleanups()
@@ -302,7 +301,7 @@ func (s *sandbox) jsErr(ctx context.Context, err error) error {
 }
 
 // scriptError converts a thrown value, reading name, message and stack from an
-// object. Reading them can run getters; if ctx stops one, the sandbox is
+// object. Reading them can run getters, and if ctx stops one the sandbox is
 // poisoned.
 func (s *sandbox) scriptError(ctx context.Context, se *ekuma.ScriptError) error {
 	v := se.Value

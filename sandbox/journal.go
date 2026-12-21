@@ -8,41 +8,41 @@ package sandbox
 // Field k names the event:
 //
 //	hdr     v, name, limits, tz, locale
-//	                           first line: format version 1, the sandbox's name and
+//	                           first line: format version, the sandbox's name and
 //	                           limits, and the time zone and, with Intl, the default
-//	                           locale that its VM took from the host
-//	ready   mods               setup finished; the host modules it defined, sorted
+//	                           locale its VM took from the host
+//	ready   mods               setup finished, with the host modules it defined, sorted
 //	mod     name, data         a source module was opened at version data
-//	now     t, z, zo           a clock reading, in Unix nanoseconds; when its location
+//	now     t, z, zo           a clock reading in Unix nanoseconds. When its location
 //	                           is not time.Local, z is "UTC" or the zone's name and zo
 //	                           its offset in seconds at that instant
-//	rand    b, of, e           random bytes read (base64); of, the bytes asked for
-//	                           when fewer were read; and the read's error
+//	rand    b, of, e           random bytes read (base64), the bytes asked for (of)
+//	                           when fewer were read, and the read's error
 //	req     n, via, m, name, args, dl, cause, e
-//	                           request n was taken: via top (between requests), ready
-//	                           or wait (from a step while Run is active); m is Load,
-//	                           Call or Run; dl, the nanoseconds left until its deadline
-//	                           (its context's, or Limits.Deadline for a Load or Call)
-//	                           if it had one; cause (with e for its text) if the owner
+//	                           request n was taken via top (between requests), ready
+//	                           or wait (from a step while Run is active). m is Load,
+//	                           Call or Run. dl is the nanoseconds left until its
+//	                           deadline, its context's or Limits.Deadline, if it had
+//	                           one. cause, with e for its text, is set if the owner
 //	                           refused it unrun because the sandbox was closed or its
 //	                           context had ended
 //	op      op, via, r|e|panic|bad
 //	                           Go operation op (numbered as started, from 1) settled
-//	                           with value r, error text e or panic text; bad names a
+//	                           with value r, error text e or panic text. bad names a
 //	                           value that JSON cannot carry exactly
 //	idle                       nothing pending could make progress: Run returns, a
 //	                           Call or Load stalls
 //	wake                       a step woke because a timer was due
 //	end     n, at, cause, e, poison
 //	                           request n stopped because its context ended or the
-//	                           sandbox closed, which the owner saw at step (the start
-//	                           of a step), op (a Go result was dropped), wait (while
-//	                           waiting) or js (JavaScript or Ekuma stopped); poison if
-//	                           that poisoned the sandbox
+//	                           sandbox closed. at is where the owner saw it: step
+//	                           (the start of a step), op (a Go result was dropped),
+//	                           wait (while waiting) or js (JavaScript or Ekuma
+//	                           stopped). poison is set if that poisoned the sandbox
 //	keep    n, cause, e        unhandled rejections were kept unreported because
 //	                           request n's context had ended
 //	effect  name, data         Host.Effect
-//	done    n, r|e             request n returned: Call's result, or the error text
+//	done    n, r|e             request n returned Call's result, or the error text
 //	close                      the owner goroutine exited
 //
 // A cause is closed, deadline (ErrDeadline), ctxdeadline
@@ -110,7 +110,7 @@ const (
 	atJS   endSite = "js"
 )
 
-// event is one journal line. See the format above.
+// event is one journal line, in the format above.
 type event struct {
 	K      kind            `json:"k"`
 	V      int             `json:"v,omitempty"`
@@ -174,7 +174,7 @@ type recorder struct {
 	backlog []byte
 	err     error // the first error: writing, the backlog's bound, or a writer stalled at Close
 	closed  bool  // the owner has written its last event
-	muted   bool  // the owner is asking GoWait work whether it is blocked, which a replay does not
+	muted   bool  // set while stalled calls GoWait blocked functions, which a replay never calls
 }
 
 // newRecorder starts a journal with its header.
@@ -201,9 +201,9 @@ type hostDefaults struct {
 
 var lastHost atomic.Pointer[hostDefaults]
 
-// fromHost reads the host defaults in a VM of its own, and again only if
-// time.Local changes, because reading the zone sets up Temporal, which
-// costs a VM about 270µs.
+// fromHost reads the host defaults in a probe VM and caches them until
+// time.Local changes, because reading the zone sets up Temporal, which costs
+// about 270µs per VM.
 func fromHost() (*hostDefaults, error) {
 	local := time.Local
 	if h := lastHost.Load(); h != nil && h.local == local {
@@ -502,7 +502,7 @@ func jsonValue(v any, depth int) (any, bool) {
 	case nil, bool, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, uintptr:
 		return v, true
 	case float32:
-		// Ekuma widens it; JSON would print its shortest float32 form, which
+		// Ekuma widens it. JSON would print its shortest float32 form, which
 		// parses back to a different float64.
 		return float64(v), true
 	case string:

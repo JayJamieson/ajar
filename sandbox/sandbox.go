@@ -36,41 +36,36 @@ import (
 // Config configures a sandbox. The zero value is usable but has no Source, so
 // Load fails until one is set.
 type Config struct {
-	Clock   clock.Clock   // Date and timers; nil means clock.Real()
-	Rand    io.Reader     // Math.random; nil means crypto/rand. If it also implements rand.Source (math/rand/v2) it is used directly.
+	Clock   clock.Clock   // Date and timers, clock.Real() if nil
+	Rand    io.Reader     // Math.random, crypto/rand if nil. A Rand that is also a math/rand/v2 Source is used directly.
 	Source  source.Source // resolves the entry module and its imports
-	Globals []Installer   // run in order on the fresh VM; the sandbox installs nothing else (see platform.Core)
+	Globals []Installer   // run in order on the fresh VM, and nothing else is installed (see platform.Core)
 	Limits  limits.Call
-	Log     *slog.Logger // console output; nil means slog.Default(). A record whose handler panics is dropped, and the first such panic is reported on os.Stderr.
-	Cache   *Cache       // compiled modules; nil means the process-wide cache
-	Name    string       // value of the "sandbox" attribute on console records; empty means an assigned id
+	Log     *slog.Logger // console output, slog.Default() if nil. A record whose handler panics is dropped, and the first such panic is reported on os.Stderr.
+	Cache   *Cache       // compiled modules, the process-wide cache if nil
+	Name    string       // value of the "sandbox" attribute on console records, an assigned id if empty
 
 	// Journal, if set, receives a record of the run that Replay can repeat:
 	// the requests the owner goroutine served and in what order, every clock
-	// and random read, the result of every Go operation and when it settled,
-	// and every effect installers report through Host.Effect. Recording does
-	// not change what the sandbox does, except that clock readings carry no
-	// monotonic reading. In a recorded sandbox only the owner goroutine may
-	// read Host.Clock and Host.Rand: Go work must not. New fails if an
-	// installer calls Host.Unreplayable.
+	// and random read, every Go result and when it settled, and every
+	// Host.Effect. Recording changes nothing except that clock readings lose
+	// their monotonic part. Go work in a recorded sandbox must not read
+	// Host.Clock or Host.Rand. New fails if an installer calls
+	// Host.Unreplayable.
 	//
-	// A goroutine of the sandbox's own writes the journal, in calls of at
-	// most 64 KiB, after each request, including those served while Run is
-	// active, and whenever 64 KiB are waiting, so that a slow writer never
-	// delays the sandbox. A writer 64 MiB behind fails the journal:
-	// recording stops there. Close waits for the writer to finish, unless a
-	// call to Write has not returned after 500ms; then Close reports the
-	// journal incomplete, makes no further call to Write, and gives up on
-	// the stalled one. Close returns the journal's first error.
+	// A goroutine of the sandbox writes the journal in calls of at most
+	// 64 KiB, after each request and whenever 64 KiB are waiting, so a slow
+	// writer never delays the sandbox. A writer 64 MiB behind fails the
+	// journal and recording stops there. Close waits for the writer and
+	// returns the journal's first error. If a Write has not returned after
+	// 500ms, Close reports the journal incomplete and makes no further Write.
 	//
-	// The caller owns the journal, and the sandbox never closes it or
-	// changes it, except once it has given up on a stalled Write. Then, to
-	// end the goroutine that is stuck in that Write, it sets a write
-	// deadline in the past if the journal has SetWriteDeadline (a net.Conn,
-	// or an *os.File pipe) and that succeeds, and otherwise closes the
-	// journal if it is an io.Closer, and waits up to another 500ms for the
-	// Write to return. Only a journal with neither method keeps its stalled
-	// Write, and the goroutine in it, after Close returns.
+	// The sandbox never closes or changes the journal, except to unblock a
+	// Write it has given up on. Then it sets a write deadline in the past if
+	// the journal has SetWriteDeadline, as a net.Conn or an *os.File pipe
+	// does, or else closes it if it is an io.Closer, and waits up to another
+	// 500ms. A journal with neither keeps its stalled Write, and the
+	// goroutine in it, after Close returns.
 	Journal io.Writer
 }
 
@@ -83,11 +78,11 @@ type Sandbox interface {
 	// decoded from JSON, awaits its promise, and returns the JSON of the
 	// settled value. undefined becomes null.
 	Call(ctx context.Context, fn string, args ...json.RawMessage) (json.RawMessage, error)
-	// Run drives the event loop until no timer or Go operation is pending,
-	// except Host.GoWait work that only the sandbox's own JavaScript could
-	// end, or until ctx ends. Requests made while Run is active are served between events.
-	// An uncaught exception in a timer or an unhandled rejection ends Run with
-	// that error.
+	// Run drives the event loop until ctx ends or no timer or Go operation is
+	// pending, not counting Host.GoWait work that only the sandbox's own
+	// JavaScript could end. Requests made while Run is active are served
+	// between events. An uncaught exception in a timer or an unhandled
+	// rejection ends Run with that error.
 	Run(ctx context.Context) error
 	// Poisoned reports that the VM can no longer run JavaScript.
 	Poisoned() bool
@@ -115,7 +110,7 @@ var (
 
 // ScriptError is a JavaScript exception that reached Go.
 type ScriptError struct {
-	Name    string // the error's name, such as "TypeError"; empty for a thrown non-object
+	Name    string // the error's name, such as "TypeError", or empty for a thrown non-object
 	Message string
 	Stack   string // the stack trace with the name and message on its first line, when available
 }
@@ -163,7 +158,6 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	// A panicking handler must not poison the sandbox or crash the program.
 	cfg.Log = safelog.Logger(cfg.Log)
 	if cfg.Cache == nil {
 		cfg.Cache = defaultCache
@@ -222,8 +216,7 @@ func randSource(r io.Reader) mrand.Source {
 	return readerSource{r}
 }
 
-// sandbox implements Sandbox. Fields below the line are owned by the owner
-// goroutine and touched by no other.
+// sandbox implements Sandbox.
 type sandbox struct {
 	cfg       Config
 	log       *slog.Logger
@@ -235,7 +228,7 @@ type sandbox struct {
 	endLife   context.CancelCauseFunc // ends pending Go work on Close or poison
 	poisonErr atomic.Pointer[poisonedError]
 
-	// Owned by the owner goroutine.
+	// Owned by the owner goroutine. No other goroutine touches these.
 	vm          *ekuma.VM
 	jsonParse   ekuma.Value
 	jsonStr     ekuma.Value
@@ -249,9 +242,9 @@ type sandbox struct {
 	timerSeq    uint64
 	completions chan completion
 	pending     int                    // Go operations whose completions have not been run
-	waits       map[uint64]func() bool // the pending operations started by Host.GoWait, by number, with their blocked functions
-	lastOp      uint64                 // Go operations started, which numbers them
-	lastN       int                    // requests taken, which numbers them
+	waits       map[uint64]func() bool // pending Host.GoWait operations by number, with their blocked functions
+	lastOp      uint64                 // Go operations started, used to number them
+	lastN       int                    // requests taken, used to number them
 	cur         *request               // the innermost request being handled
 	awaiting    []ekuma.Value
 	rejections  []rejection
@@ -259,9 +252,9 @@ type sandbox struct {
 	fetching    bool  // Load is waiting for its entry module's fetch
 	runErr      error // first uncaught error while Run is active
 	cleanups    []func()
-	rec         *recorder // Config.Journal is set
-	rep         *replayer // the sandbox is replaying a journal
-	refusal     string    // why, if an installer called Host.Unreplayable while recording or replaying
+	rec         *recorder // set while recording
+	rep         *replayer // set while replaying
+	refusal     string    // the reason an installer gave Host.Unreplayable while recording or replaying
 }
 
 func (s *sandbox) Poisoned() bool { return s.poisonErr.Load() != nil }

@@ -144,12 +144,7 @@ func (c completion) settle(ctx context.Context) error {
 	return c.res.Resolve(ctx, c.v)
 }
 
-// goAsync runs work on a new goroutine and returns a promise that the owner
-// goroutine settles with its result. work's context ends when the sandbox is
-// closed or poisoned; work must return promptly then. This is how a host
-// function waits on Go without blocking the VM.
-// A non-nil blocked makes the operation a wait that only this sandbox's
-// JavaScript can end; see stalled.
+// goAsync implements Host.Go, and Host.GoWait when blocked is non-nil.
 func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
 	p, res := s.vm.NewPromise()
 	s.pending++
@@ -159,7 +154,7 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked f
 		s.waits[c.op] = blocked
 	}
 	if s.rep != nil {
-		// A replay never runs Go work: the journal says when the operation
+		// A replay never runs Go work. The journal says when the operation
 		// settled, and with what.
 		s.rep.ops[c.op] = res
 		return p
@@ -168,7 +163,7 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked f
 	go func() {
 		c.v, c.err, c.panic = runWork(work, life)
 		if life.Err() != nil {
-			return // the sandbox is closed or poisoned; nobody will run c
+			return // closed or poisoned, so nothing will receive c
 		}
 		select {
 		case s.completions <- c:
@@ -201,11 +196,11 @@ func (s *sandbox) complete(ctx context.Context, c completion, serving bool, v vi
 		s.rep.observe(atOp)
 	}
 	if ctx.Err() != nil {
-		// The completion raced with the end of the call; the end wins, so a
-		// closing sandbox reports ErrClosed rather than a rejected promise.
+		// The call's end wins a race with the completion, so a closing sandbox
+		// reports ErrClosed rather than a rejected promise.
 		return s.ended(ctx, serving, atOp)
 	}
-	// Resolve and Reject run the promise jobs themselves; no AwaitJobs needed.
+	// Ekuma's Resolve and Reject run the promise jobs themselves.
 	if err := s.jsErr(ctx, c.settle(ctx)); err != nil && !isScriptError(err) {
 		return err
 	} else if err != nil {
@@ -215,9 +210,9 @@ func (s *sandbox) complete(ctx context.Context, c completion, serving bool, v vi
 }
 
 // step makes one unit of progress: it fires the due timers, runs one ready Go
-// completion and, when serve is true, handles one queued request. If none of
-// those was ready it blocks until one is. It reports idle when nothing
-// is pending, so nothing could ever happen without a new request.
+// completion and, when serve is true, handles one queued request. If none was
+// ready it blocks until one is. It reports idle when nothing pending can make
+// progress without a new request.
 func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	if s.rep != nil {
 		s.rep.observe(atStep)
@@ -298,9 +293,7 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 
 // stalled reports that nothing pending can make progress without a new
 // request: no timer is pending, and every pending Go operation is a
-// Host.GoWait whose blocked function reports that only this sandbox's
-// JavaScript could end it. With no Go operation pending at all, that is
-// simply true.
+// Host.GoWait whose blocked function reports true.
 func (s *sandbox) stalled() bool {
 	if len(s.timers) > 0 || s.pending != len(s.waits) {
 		return false
@@ -320,9 +313,9 @@ func (s *sandbox) stalled() bool {
 }
 
 // ended returns the error for a step whose context ended, or whose sandbox
-// closed, while no JavaScript was running; the owner saw it at site at. Run
-// (serving) just stops, and so does a Load waiting for its entry module's
-// fetch, which has run no JavaScript; a Load or Call is otherwise poisoned.
+// closed, while no JavaScript was running. The owner saw it at site at. Run
+// (serving) just stops, and so does a Load still fetching its entry module.
+// Any other Load or Call poisons the sandbox.
 func (s *sandbox) ended(ctx context.Context, serving bool, at endSite) error {
 	if s.rep != nil {
 		return s.rep.end()

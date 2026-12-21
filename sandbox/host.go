@@ -12,9 +12,9 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// Installer adds globals to a fresh sandbox. Config.Globals lists the
-// installers a sandbox runs, in order; the sandbox installs nothing else, so a
-// sandbox with no Globals has only the ECMAScript built-ins.
+// Installer adds globals to a fresh sandbox. A sandbox runs the installers in
+// Config.Globals in order and installs nothing else, so a sandbox with no
+// Globals has only the ECMAScript built-ins.
 type Installer interface {
 	Install(h Host) error
 }
@@ -28,14 +28,14 @@ func (f InstallerFunc) Install(h Host) error { return f(h) }
 // Host is what an Installer works with: the sandbox's VM and its event loop.
 //
 // A Host and the VM belong to the sandbox's owner goroutine. Use them only
-// during Install and inside the host functions and callbacks that the VM
-// calls; never from another goroutine. To wait on Go work, use Go.
+// during Install and inside the host functions and callbacks the VM calls,
+// never from another goroutine. To wait on Go work, use Go.
 type Host interface {
 	// VM returns the sandbox's VM.
 	VM() *ekuma.VM
 	// Clock returns the configured clock, which Date already reads. In a
 	// sandbox with a Config.Journal, read it only on the owner goroutine,
-	// never from Go work: the journal records each reading in the order
+	// never from Go work, because the journal records readings in the order
 	// the owner makes them.
 	Clock() clock.Clock
 	// Rand returns the configured source of random bytes. In a sandbox with
@@ -67,14 +67,14 @@ type Host interface {
 	// reporting ErrStalled.
 	Go(work func(ctx context.Context) (any, error)) ekuma.Value
 	// GoWait is Go for work that waits on something only this sandbox's
-	// JavaScript can change, such as a lock the sandbox holds itself. The
-	// owner goroutine calls blocked, while no JavaScript runs, to ask
-	// whether work can still finish without JavaScript acting; it must be
-	// quick and must report false once work has finished or is about to.
-	// When no timer is pending and every pending Go operation is GoWait work
-	// whose blocked reports true, a waiting Call or Load returns ErrStalled
-	// and Run returns, instead of waiting for a deadline. A journal records
-	// the answer, not what blocked does: Replay never calls it.
+	// JavaScript can change, such as a lock the sandbox holds itself. While
+	// no JavaScript runs, the owner goroutine calls blocked to ask whether
+	// work is stuck until JavaScript acts. blocked must be quick, and must
+	// report false once work has finished or is about to. When no timer is
+	// pending and every pending Go operation is GoWait work whose blocked
+	// reports true, a waiting Call or Load returns ErrStalled and Run
+	// returns, instead of waiting for a deadline. A journal records the
+	// answer, and Replay never calls blocked.
 	GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value
 	// Cleanup registers f to run once, on the owner goroutine, when the
 	// sandbox is closed or poisoned: after Go work's contexts have ended and
@@ -91,10 +91,10 @@ type Host interface {
 	Effect(name, data string)
 	// Unreplayable declares that the calling installer's natives read state
 	// a journal cannot capture, such as Go-side state that its Host.Go work
-	// also changes. Call it from Install. In a sandbox with a Config.Journal,
-	// or one that Replay runs, the sandbox fails to start with reason once
-	// the installer in Config.Globals that made the call, directly or
-	// through installers it runs, returns. Otherwise it does nothing.
+	// also changes. Call it from Install. A sandbox with a Config.Journal, or
+	// one that Replay runs, then fails to start with reason once the entry of
+	// Config.Globals that made the call, directly or through installers it
+	// runs, returns. Otherwise it does nothing.
 	Unreplayable(reason string)
 }
 
