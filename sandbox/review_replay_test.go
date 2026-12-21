@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -297,5 +298,37 @@ func TestReviewReplayDropsALaterNativesLog(t *testing.T) {
 	got := log.all()
 	if err == nil && !slices.Equal(got, recorded) {
 		t.Errorf("Replay returned nil, but the replay logged %q and the recording %q", got, recorded)
+	}
+}
+
+// TestReviewReplayOfGCDependentRun records a run in which a WeakRef's target
+// is collected and a FinalizationRegistry callback logs between two calls.
+// Ekuma backs both with Go weak pointers and cleanups, so what a script sees
+// depends on when Go's collector ran. The journal records neither, and an
+// unchanged run diverges when the replay's collector does not run at the
+// same point.
+func TestReviewReplayOfGCDependentRun(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	cfg := sandbox.Config{
+		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`
+			let w;
+			const reg = new FinalizationRegistry((held) => console.log("finalized", held));
+			export function make() { w = new WeakRef({}); reg.register({}, "tmp"); return 1; }
+			export function check() { return typeof w.deref(); }
+		`)}}),
+		Globals: []sandbox.Installer{platform.Console()},
+	}
+	var got string
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "make")
+		runtime.GC()
+		runtime.GC()
+		got = call(t, sb, "check")
+	})
+	t.Logf("recorded check() = %s", got)
+	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal)); err != nil {
+		t.Errorf("Replay of an unchanged run: %v", err)
 	}
 }
