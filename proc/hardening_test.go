@@ -623,9 +623,10 @@ func TestChildRefusesNew(t *testing.T) {
 	}
 }
 
-// TestStartTimeout starts a program that never calls Main. New ends after
-// Options.StartTimeout when it is set, and after three seconds when it is
-// zero, and a child that starts in time is unaffected by a short one.
+// TestStartTimeout starts a program that never calls Main, with a context
+// that never ends. New ends after Options.StartTimeout when it is set, and
+// after three seconds when it is zero, and a child that starts in time is
+// unaffected by a short one.
 func TestStartTimeout(t *testing.T) {
 	prog := filepath.Join(t.TempDir(), "server")
 	if err := os.WriteFile(prog, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {

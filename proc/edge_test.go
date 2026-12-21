@@ -269,36 +269,6 @@ func TestMemoryDeathAsPthreadCreateFailure(t *testing.T) {
 	}
 }
 
-// New with context.Background() returns for a program that never calls
-// proc.Main.
-func TestStartWithoutMainIsBounded(t *testing.T) {
-	leakcheck.Check(t)
-	prog := filepath.Join(t.TempDir(), "server")
-	if err := os.WriteFile(prog, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		sb, err := proc.New(context.Background(), proc.Options{Path: prog, Grace: 200 * time.Millisecond})
-		if err == nil {
-			sb.Close()
-		}
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Logf("New: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Errorf("New has waited 5s for a program that never called proc.Main, with Grace 200ms")
-		for _, pid := range childPids(t) {
-			if n, err := strconv.Atoi(pid); err == nil {
-				syscall.Kill(n, syscall.SIGKILL)
-			}
-		}
-		<-done
-	}
-}
-
 // A 24 MiB exception reaches the caller as a *sandbox.ScriptError, in a
 // child as in-process.
 func TestBigExceptionKeepsItsType(t *testing.T) {
