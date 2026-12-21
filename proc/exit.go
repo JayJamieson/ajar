@@ -76,6 +76,12 @@ func (e *protocolError) Unwrap() error { return e.err }
 // pthread_create failure can also be a limit on threads; the parent counts
 // it only for a child with a memory limit.
 func outOfMemory(line string) bool {
+	// The Go runtime writes "fatal error: " and its message apart, so the
+	// race detector's runtime, failing at the same time in another thread,
+	// can write its own error between them (measured under -race).
+	if rest, ok := strings.CutPrefix(line, "fatal error: "); ok && tsanError.MatchString(rest) {
+		line = rest
+	}
 	switch {
 	case strings.HasPrefix(line, "fatal error: "):
 		return strings.Contains(line, "out of memory") ||
