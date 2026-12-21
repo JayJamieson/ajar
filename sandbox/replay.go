@@ -99,9 +99,11 @@ func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Milliseco
 // journal". A journal that cannot be read is an error, and so is ctx ending
 // first, which returns its cause.
 func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, error) {
+	r := newJournalReader(ctx, journal)
+	defer r.stop()
 	p := &replayer{
 		ctx:    ctx,
-		dec:    json.NewDecoder(journal),
+		dec:    json.NewDecoder(r),
 		ops:    map[uint64]*ekuma.PromiseResolver{},
 		active: map[int]*request{},
 		local:  time.Local,
@@ -681,3 +683,59 @@ func (r replayRand) Uint64() uint64 {
 	r.Read(b[:])
 	return binary.LittleEndian.Uint64(b[:])
 }
+
+// journalReader reads a journal on a goroutine of its own, so that a reader
+// that blocks, such as a pipe, never blocks the owner goroutine and ctx ends
+// the replay. A Read that never returns keeps that goroutine, because no
+// io.Reader can be cancelled.
+type journalReader struct {
+	ctx     context.Context
+	chunks  chan readResult
+	done    chan struct{}
+	pending []byte
+	err     error
+}
+
+type readResult struct {
+	b   []byte
+	err error
+}
+
+func newJournalReader(ctx context.Context, r io.Reader) *journalReader {
+	j := &journalReader{ctx: ctx, chunks: make(chan readResult), done: make(chan struct{})}
+	go func() {
+		for {
+			b := make([]byte, 64<<10)
+			n, err := r.Read(b)
+			select {
+			case j.chunks <- readResult{b[:n], err}:
+			case <-j.done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return j
+}
+
+func (j *journalReader) Read(p []byte) (int, error) {
+	for len(j.pending) == 0 {
+		if j.err != nil {
+			return 0, j.err
+		}
+		select {
+		case c := <-j.chunks:
+			j.pending, j.err = c.b, c.err
+		case <-j.ctx.Done():
+			return 0, context.Cause(j.ctx)
+		}
+	}
+	n := copy(p, j.pending)
+	j.pending = j.pending[n:]
+	return n, nil
+}
+
+// stop ends the reading goroutine once its current Read returns.
+func (j *journalReader) stop() { close(j.done) }
