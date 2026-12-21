@@ -135,6 +135,12 @@ type Host interface {
     Cleanup(f func())
     // NextTimer reports when the earliest pending timer is due.
     NextTimer() (time.Time, bool)
+    // Effect reports something the script did outside the VM, such as a console
+    // line or a host call; a journal records it and Replay checks it repeats.
+    Effect(name, data string)
+    // Unreplayable, called from Install, makes a sandbox that records or
+    // replays fail to start with reason (gostd calls it).
+    Unreplayable(reason string)
 }
 
 func New(cfg Config) (Sandbox, error)
@@ -580,7 +586,7 @@ The statements about Ekuma here first came from reading its source and examples.
 - [x] That host functions can be attached to an object through `SetHostData`, so a `gostd` handle’s methods can find their Go value (yes; a `Proxy` hides it; M0-REPORT item 7)
 - [x] Whether `for await` works over a host-provided async iterator, and that `using` calls `[Symbol.dispose]` on a handle wrapper (both work; M0-REPORT item 8)
 
-Later enhancements, after M5: `ajar init` and `ajar repl`.
+Later enhancements, after M5: `ajar init` and `ajar repl`. After v1, decided by the owner: recording and replaying `gostd`, which needs journaling at gostd's own choke point because its synchronous natives read Go-side state; and a cgroup option for `proc` (`memory.max` through `SysProcAttr.UseCgroupFD`), for consumers with a delegated cgroup.
 
 Open questions:
 
