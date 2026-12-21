@@ -354,28 +354,58 @@ func TestHostGoWaitStalls(t *testing.T) {
 	}
 }
 
-// armedClock is the real clock, except that its first reading after arm runs
-// the armed function first.
+// armedClock is the real clock, except that it runs an armed function before
+// a chosen reading.
 type armedClock struct {
 	clock.Clock
 	armed atomic.Pointer[func()]
 }
 
-func (c *armedClock) arm(f func()) { c.armed.Store(&f) }
+// arm makes the nth reading from now run f first. Only the owner goroutine
+// reads the clock while it is armed.
+func (c *armedClock) arm(n int, f func()) {
+	g := func() {
+		if n--; n == 0 {
+			c.armed.Store(nil)
+			f()
+		}
+	}
+	c.armed.Store(&g)
+}
 
 func (c *armedClock) Now() time.Time {
-	if f := c.armed.Swap(nil); f != nil {
+	if f := c.armed.Load(); f != nil {
 		(*f)()
 	}
 	return c.Clock.Now()
 }
 
-// TestGoResultOutlivesARunEndedAsItArrives ends Run's context between the
-// start of a step and the step taking a Go completion that is already waiting.
-// The step reads the clock for its pending timer in that gap. The completion
-// must stay for the next step, and the recording must replay.
+// TestGoResultOutlivesARunEndedAsItArrives ends Run's context just as a step
+// takes a Go result. The result must stay for the next step, and the
+// recording must replay. With a timer pending, a step reads the clock first in
+// its timer pass and then to set its timer before it waits.
 func TestGoResultOutlivesARunEndedAsItArrives(t *testing.T) {
-	leakcheck.Check(t)
+	for _, tc := range []struct {
+		name  string
+		ready bool // the result is waiting before Run, or arrives as the step waits
+		runs  int
+	}{
+		{"ready", true, 1},
+		// The waiting step's select sees the end and the result together and
+		// picks one at random. The journal is the same either way.
+		{"waiting", false, 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leakcheck.Check(t)
+			for range tc.runs {
+				synctest.Test(t, func(t *testing.T) { endRunAsAGoResultArrives(t, tc.ready) })
+			}
+		})
+	}
+}
+
+func endRunAsAGoResultArrives(t *testing.T, ready bool) {
+	release := make(chan struct{})
 	clk := &armedClock{Clock: clock.Real()}
 	cfg := sandbox.Config{
 		Clock: clk,
@@ -391,35 +421,45 @@ func TestGoResultOutlivesARunEndedAsItArrives(t *testing.T) {
 				return await result;
 			}
 		`)}}),
-		Globals: []sandbox.Installer{platform.Timers(), goValue(func() (any, error) { return "done", nil })},
+		Globals: []sandbox.Installer{platform.Timers(), goValue(func() (any, error) {
+			<-release
+			return "done", nil
+		})},
 	}
-	synctest.Test(t, func(t *testing.T) {
-		ctx := testContext(t)
-		var recorded []outcome
-		journal := record(t, cfg, func(sb sandbox.Sandbox) {
-			mustLoad(t, sb, "main.js")
-			call(t, sb, "start")
+	ctx := testContext(t)
+	var recorded []outcome
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "start")
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		if ready {
+			close(release)
 			synctest.Wait() // the Go work has returned and waits to hand over its result
-			runCtx, stop := context.WithCancel(ctx)
-			defer stop()
-			clk.arm(stop)
-			err := sb.Run(runCtx)
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("Run = %v; want context.Canceled", err)
-			}
-			recorded = append(recorded, outcomeOf("Run", "", nil, err))
-			out, err := sb.Call(ctx, "finish")
-			if err != nil || string(out) != `"done"` {
-				t.Fatalf("finish() = %s, %v; want the Go result", out, err)
-			}
-			recorded = append(recorded, outcomeOf("Call", "finish", out, err))
-		})
-		outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
-		if err != nil {
-			t.Fatalf("Replay: %v\njournal:\n%s", err, journal)
+			clk.arm(1, stop)
+		} else {
+			clk.arm(2, func() {
+				stop()
+				close(release)
+				synctest.Wait()
+			})
 		}
-		if got := outcomesOf(outcomes)[2:]; !equalOutcomes(got, recorded) {
-			t.Fatalf("replayed outcomes\n%q\nrecorded\n%q\njournal:\n%s", got, recorded, journal)
+		err := sb.Run(runCtx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run = %v; want context.Canceled", err)
 		}
+		recorded = append(recorded, outcomeOf("Run", "", nil, err))
+		out, err := sb.Call(ctx, "finish")
+		if err != nil || string(out) != `"done"` {
+			t.Fatalf("finish() = %s, %v; want the Go result", out, err)
+		}
+		recorded = append(recorded, outcomeOf("Call", "finish", out, err))
 	})
+	outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+	if err != nil {
+		t.Fatalf("Replay: %v\njournal:\n%s", err, journal)
+	}
+	if got := outcomesOf(outcomes)[2:]; !equalOutcomes(got, recorded) {
+		t.Fatalf("replayed outcomes\n%q\nrecorded\n%q\njournal:\n%s", got, recorded, journal)
+	}
 }
