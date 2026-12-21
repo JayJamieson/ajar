@@ -185,21 +185,29 @@ func runWork(work func(context.Context) (any, error), ctx context.Context) (v an
 	return v, err, nil
 }
 
-// complete settles a Go operation's promise. v says how the owner took c.
+// complete settles a Go operation's promise. v says how the owner took c. If
+// the step's context has ended, c is kept for the next step instead.
 func (s *sandbox) complete(ctx context.Context, c completion, f stepFor, v via) error {
+	if s.rep != nil {
+		s.rep.observe(atOp)
+	}
+	if ctx.Err() != nil {
+		// The end wins a race with the completion, so a closing sandbox reports
+		// ErrClosed rather than a rejected promise. c has no op line yet, so
+		// the end is journaled where a replay that has no c to take looks for
+		// it: before the ready op, or while waiting.
+		s.held = &c
+		at := atOp
+		if v == viaWait {
+			at = atWait
+		}
+		return s.ended(ctx, f, at)
+	}
 	if s.rec != nil {
 		s.rec.op(c, v)
 	}
 	s.pending--
 	delete(s.waits, c.op)
-	if s.rep != nil {
-		s.rep.observe(atOp)
-	}
-	if ctx.Err() != nil {
-		// The call's end wins a race with the completion, so a closing sandbox
-		// reports ErrClosed rather than a rejected promise.
-		return s.ended(ctx, f, atOp)
-	}
 	// Ekuma's Resolve and Reject run the promise jobs themselves.
 	if err := s.jsErr(ctx, c.settle(ctx)); err != nil && !isScriptError(err) {
 		return err
@@ -256,13 +264,19 @@ func (s *sandbox) step(ctx context.Context, f stepFor) (idle bool, err error) {
 	if s.rep != nil {
 		return s.rep.step(ctx, f, progressed)
 	}
-	select {
-	case c := <-s.completions:
-		if err := s.complete(ctx, c, f, viaReady); err != nil {
+	if s.held == nil {
+		select {
+		case c := <-s.completions:
+			s.held = &c
+		default:
+		}
+	}
+	if c := s.held; c != nil {
+		s.held = nil
+		if err := s.complete(ctx, *c, f, viaReady); err != nil {
 			return false, err
 		}
 		progressed = true
-	default:
 	}
 	if f == forRun {
 		select {

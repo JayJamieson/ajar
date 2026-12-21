@@ -359,13 +359,15 @@ func (p *replayer) expect(k kind, match func(*event) bool, got func() string) (e
 	return ev, true
 }
 
-// observe ends the current request's context if the journal says the
-// recording saw it end at this site.
-func (p *replayer) observe(at endSite) {
+// observe ends the current request's context, and reports true, if the
+// journal says the recording saw it end at this site.
+func (p *replayer) observe(at endSite) bool {
 	e := p.peek()
 	if !p.failed() && e != nil && e.K == kEnd && e.At == at && p.s.cur != nil && e.N == p.s.cur.n {
 		p.endContext(e)
+		return true
 	}
+	return false
 }
 
 // keep consumes a keep event for the current request, ending its context as
@@ -503,6 +505,11 @@ func (p *replayer) done(r *request) {
 // takes what the journal says the recorded step took.
 func (p *replayer) step(ctx context.Context, f stepFor, progressed bool) (bool, error) {
 	s := p.s
+	if p.observe(atOp) {
+		// The recording took a Go result as its context ended, and kept the
+		// result for a later step.
+		return false, s.ended(ctx, f, atOp)
+	}
 	if p.next(kOp, viaReady) {
 		if err := p.complete(ctx, f, viaReady); err != nil {
 			return false, err
