@@ -20,7 +20,7 @@ Out of scope: outbound `fetch`, TypeScript compilation, persistence, durable tim
 
 ## What stock Ekuma forces us to build
 
-Ekuma is a pure-Go engine with no platform globals, no event loop, no memory accounting, no snapshots and no way for JavaScript to share Go data, so the library supplies those. These findings come from reading the source and examples; nothing has been run yet (see Assumptions to verify).
+Ekuma is a pure-Go engine with no platform globals, no event loop, no memory accounting, no snapshots and no way for JavaScript to share Go data, so the library supplies those. These findings came from reading the source and examples; M0 checked each by running it (see `docs/M0-REPORT.md`).
 
 | Gap in stock Ekuma | What we build | Layer |
 | --- | --- | --- |
@@ -119,8 +119,13 @@ type Host interface {
     Log() *slog.Logger
     SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int
     ClearTimer(id int)
+    // DefineModule makes m importable under a bare specifier such as "app:geo";
+    // defining a name twice is an error. Module looks one up, or returns nil.
+    DefineModule(name string, m *ekuma.Module) error
+    Module(name string) *ekuma.Module
     // Go runs work on a goroutine; the returned promise settles with its result
     // through the completions channel. work's ctx ends on Close or poisoning.
+    // A panic in work poisons the sandbox, as a panic in a host function does.
     Go(work func(ctx context.Context) (any, error)) ekuma.Value
 }
 
@@ -233,9 +238,9 @@ The interfaces above leave these behaviours open. Each is a decision for v1, and
 
 | Area | Decision |
 | --- | --- |
-| Go errors in JS | A host function’s error is thrown as `HostError`, a subclass of `Error`, with `message` and `code`. `code` comes from an optional `Code() string` method on the Go error, else `ERR_HOST`. Go stack traces and wrapped causes never reach JavaScript. |
+| Go errors in JS | A host function’s error rejects its promise with `HostError`, a subclass of `Error` exported by `ajar:host`, with `message` and `code`. If the Go error, or one it wraps (found with `errors.As`), has a `Code() string` method, `code` is that and `message` is the error’s full text. Otherwise `code` is `ERR_HOST` and `message` is “host function failed”, so internal details stay in Go. Go stack traces and cause objects never reach JavaScript. |
 | JS errors in Go | `Call` returns `*sandbox.ScriptError` with `Name`, `Message` and `Stack`. `errors.Is` works for `ErrDeadline`, `ErrPoisoned`, `ErrClosed` and `ErrStalled`. `ErrStalled` means a `Call` or `Load` is awaiting a promise that nothing pending (no timer, no Go operation) can settle; the sandbox stays usable. |
-| Numbers over the bridge | Numbers within 2^53 cross as JSON numbers. `BigInt` crosses as a decimal string and decodes into `int64`, `uint64` and `*big.Int` fields; Go encodes an `int64` beyond 2^53 as a string. |
+| Numbers over the bridge | Numbers within 2^53 cross as JSON numbers. `BigInt` crosses as a decimal string and decodes into any Go integer field and `*big.Int`. Go encodes every 64-bit integer kind (`int`, `int64`, `uint`, `uint64`, `uintptr`) and `*big.Int` beyond ±(2^53−1) as a decimal string. |
 | Other types over the bridge | `undefined` and functions are omitted inside objects and become `null` at the top level. `Date` is an RFC 3339 string and decodes into `time.Time`. `Map`, `Set`, symbols and cyclic values throw `TypeError`. `[]byte` is a base64 string in v1. |
 | Return values | `Call` returns the JSON of the settled value, and `undefined` becomes `null`. A rejected promise returns a `ScriptError`. `sandbox.Args(v...)` marshals Go values into arguments. |
 | Module names | Library modules live under `ajar:` (`ajar:go`, `ajar:test`). Consumer host modules use any other prefix, `app:` by convention. A clash is rejected when the module is installed. |
@@ -274,8 +279,8 @@ Timers live in the VM, so they vanish with it. Durable timing is a consumer conc
 | --- | --- | --- |
 | JavaScript exception | Error with message and stack returned from `Call` | Usable |
 | Deadline exceeded | `ErrDeadline`; pending operations cancelled | Poisoned |
-| Host function returns an error | Thrown into JavaScript as an exception | Usable |
-| Host function panics | Recovered and returned as an error | Poisoned |
+| Host function returns an error | Its promise rejects with `HostError` | Usable |
+| Host function, or its `Host.Go` work, panics | Recovered and returned as an error | Poisoned |
 | Awaited promise can never settle | `ErrStalled` | Usable |
 | Host-call, byte or `gostd` limit exceeded | Thrown into JavaScript as an exception | Usable |
 | `Close` | Pending operations cancelled; locks, permits and handles released | Closed |
@@ -362,7 +367,7 @@ type Point struct {
 }
 type DistanceArgs struct{ A, B Point }
 
-geo := host.NewModule("ajar:geo").Func("distance", host.Fn(
+geo := host.NewModule("app:geo").Func("distance", host.Fn(
     func(ctx context.Context, a DistanceArgs) (float64, error) {
         return haversine(a.A, a.B), nil
     }))
@@ -370,9 +375,10 @@ geo := host.NewModule("ajar:geo").Func("distance", host.Fn(
 
 ```ts
 // generated by geo.DTS()
-declare module "ajar:geo" {
-  export interface Point { lat: number; lon: number }
-  export function distance(args: { A: Point; B: Point }): Promise<number>;
+declare module "app:geo" {
+  export interface DistanceArgs { A: Point; B: Point; }
+  export interface Point { lat: number; lon: number; }
+  export function distance(args: DistanceArgs): Promise<number>;
 }
 ```
 
@@ -521,7 +527,7 @@ Time, call counts, bytes and `gostd` allocations can be limited in-process; heap
 | --- | --- | --- |
 | Wall time per call | `context` deadline; Ekuma polls it and stops the VM, which is then poisoned | Yes |
 | Call depth | Fixed 10,000 frames for non-tail calls; overflow throws a `RangeError`. Strict-mode tail calls are unbounded and are stopped only by the deadline | Yes, not configurable |
-| Host-call count | Counter in the `host.Fn` wrapper; over budget throws into JavaScript | Yes |
+| Host-call count | Counter in the `host.Fn` wrapper; over budget, the call rejects with `HostError` | Yes |
 | Bytes across the bridge | Cap on JSON arguments and results per call | Yes |
 | `gostd` handles, elements and bytes | Charged on every allocation and insert; over budget throws into JavaScript | Yes |
 | String and buffer size | Ekuma’s compile-time caps, about 1 GiB and 4 GiB on 64-bit; too high to protect a host | No |
@@ -550,16 +556,16 @@ Six milestones, each ending in something that runs. M0 comes first because it se
 
 ## Assumptions to verify and open questions
 
-Every statement about Ekuma here comes from reading its source and examples. The Go 1.27 toolchain could not be fully fetched in this session, so nothing was built or measured. M0 begins with a spike that checks the following.
+The statements about Ekuma here first came from reading its source and examples. The M0 spike built and measured each assumption below against Ekuma v0.6.0; `docs/M0-REPORT.md` has the numbers.
 
-- [ ] Idle memory of one VM, and the cost of a fresh VM plus first eval
-- [ ] `BindScript` cost against a full parse for a 25 KB script
-- [ ] Overhead of a Go-to-JS `Invoke` and a JS-to-Go host call over 200,000 calls
-- [x] Whether resolving a promise from our event loop runs continuations as expected (it does, inside `Resolve`; `AwaitJobs` is not needed; see `docs/M0-REPORT.md`)
-- [ ] Whether a retained timer callback `Value` keeps its closure alive, and what that costs
-- [ ] That a cancelled call leaves the VM poisoned and nothing else, so replacement is safe
-- [ ] That host functions can be attached to an object through `SetHostData`, so a `gostd` handle’s methods can find their Go value
-- [ ] Whether `for await` works over a host-provided async iterator, and that `using` calls `[Symbol.dispose]` on a handle wrapper (both features exist in the source)
+- [x] Idle memory of one VM, and the cost of a fresh VM plus first eval (12 KiB idle; 23 to 52 µs; M0-REPORT item 1)
+- [x] `BindScript` cost against a full parse for a 25 KB script (7 to 9x cheaper for scripts, 16 to 19x for modules; M0-REPORT item 2)
+- [x] Overhead of a Go-to-JS `Invoke` and a JS-to-Go host call over 200,000 calls (about 500 ns and 150 ns; M0-REPORT item 3)
+- [x] Whether resolving a promise from our event loop runs continuations as expected (it does, inside `Resolve`; `AwaitJobs` is not needed; M0-REPORT item 4)
+- [x] Whether a retained timer callback `Value` keeps its closure alive, and what that costs (it does; 586 B for a small closure, freed once released; M0-REPORT item 5)
+- [x] That a cancelled call leaves the VM poisoned and nothing else, so replacement is safe (yes; M0-REPORT item 6)
+- [x] That host functions can be attached to an object through `SetHostData`, so a `gostd` handle’s methods can find their Go value (yes; a `Proxy` hides it; M0-REPORT item 7)
+- [x] Whether `for await` works over a host-provided async iterator, and that `using` calls `[Symbol.dispose]` on a handle wrapper (both work; M0-REPORT item 8)
 
 Open questions:
 
