@@ -126,6 +126,14 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 	go c.write(reqW)
 	go c.read(reqW, repR)
 	go c.wait(repR)
+	// A program that does not call Main, such as one whose main starts
+	// serving first, must not hold New, or outlive the parent, for good.
+	noMain := time.AfterFunc(helloWithin, func() {
+		if !c.hello.Load() {
+			c.kill(0, errNoHello)
+		}
+	})
+	defer noMain.Stop()
 
 	select {
 	case c.send <- init:
@@ -155,6 +163,14 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 		return nil, fmt.Errorf("proc: ctx ended while the child was building its sandbox: %w", context.Cause(ctx))
 	}
 }
+
+// helloWithin bounds the time from starting a child to its Main's first
+// frame, whatever New's context allows. It is 12 times the slowest whole
+// start measured: 250 ms for each of 16 children started at once under
+// -race, Builder and sandbox included.
+const helloWithin = 3 * time.Second
+
+var errNoHello = fmt.Errorf("proc: the child process was killed %v after it started", helloWithin)
 
 // started finishes start once the ready frame has come.
 func (c *child) started(f fromChild) (sandbox.Sandbox, error) {

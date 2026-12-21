@@ -143,8 +143,10 @@ func Main(build Builder) {
 
 // New starts a child process running Options.Path, which must call Main,
 // and returns a sandbox served by it once the child's Builder and
-// sandbox.New have succeeded. ctx bounds the start, not the sandbox. If the
-// child exits before it is ready, the error matches ErrExited.
+// sandbox.New have succeeded. ctx bounds the start, not the sandbox. A
+// child that has not called Main 3 s after it started is killed, whatever
+// ctx allows. If the child exits before it is ready, the error matches
+// ErrExited.
 func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 	switch {
 	case os.Getenv(childEnv) != "":
