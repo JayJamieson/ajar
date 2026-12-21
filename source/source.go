@@ -16,6 +16,15 @@ import (
 )
 
 // Source resolves module names to code.
+//
+// A sandbox calls Open for Load's entry module off its owner goroutine, so a
+// slow Open, such as an S3 round trip, delays only that Load: timers keep
+// firing and Go work keeps settling. Modules the entry imports, statically
+// or with import(), are opened by Ekuma's synchronous loader on the owner
+// goroutine, and a slow Open there stalls the whole sandbox until it
+// returns. Bundle a remote source's code to one file (esbuild --bundle) to
+// avoid that. It lasts until Ekuma exposes a parsed module's static imports
+// (docs/EKUMA-PATCHES.md, item 3).
 type Source interface {
 	// Open returns module code and a version (content hash or tag) for the
 	// compile cache. name is a slash-separated path relative to the source
@@ -83,7 +92,9 @@ type S3Getter interface {
 
 // S3 returns a Source reading module name from the object prefix/name in
 // bucket. The version is the object's ETag, or the SHA-256 of its contents
-// if the ETag is empty.
+// if the ETag is empty. Each Open is a network round trip, so bundle the
+// code to one file: only the entry module is fetched off the sandbox's
+// owner goroutine (see Source).
 func S3(client S3Getter, bucket, prefix string) Source {
 	return s3Source{client: client, bucket: bucket, prefix: strings.Trim(prefix, "/")}
 }

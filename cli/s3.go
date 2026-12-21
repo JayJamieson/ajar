@@ -20,7 +20,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
-// s3Config is ajar.json's "source": { "s3": { ... } }.
+// s3Config is ajar.json's "source": { "s3": { ... } }. Bundle the code in
+// the bucket to one file: a module the entry imports is fetched on the
+// sandbox's owner goroutine, and timers wait for the round trip (see
+// source.Source).
 type s3Config struct {
 	Bucket string `json:"bucket"`
 	Prefix string `json:"prefix"`

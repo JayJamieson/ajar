@@ -231,6 +231,8 @@ func FS(fsys fs.FS) Source // embed.FS, zip.Reader, any fs.FS
 func S3(client S3Getter, bucket, prefix string) Source
 ```
 
+`Load` fetches its entry module off the owner goroutine: `Open`, the read and the compile (or a compile-cache hit) run as Go work, so timers fire and Go work settles meanwhile, and only binding and evaluating run on the owner. A context, deadline or `Close` that ends the fetch ends `Load` without poisoning, because no JavaScript ran. Static imports below the entry and dynamic `import()` go through Ekuma's synchronous loader, so from a slow source they still block the owner goroutine until Ekuma exposes a parsed module's static imports (`docs/EKUMA-PATCHES.md`, item 3). Bundling to one file, with the esbuild flags under TypeScript support, avoids it.
+
 ### Limits (L2)
 
 ```go
@@ -516,7 +518,7 @@ esbuild src/main.ts --bundle --format=esm --platform=neutral --target=esnext \
 - **`--platform=neutral`:** no Node built-ins or Node module resolution, because the sandbox has neither.
 - **`--target=esnext`:** nothing is lowered. If the spike finds a syntax feature Ekuma lacks, pin a lower target such as `es2022`.
 - **`--external`:** one flag per host module prefix, such as `ajar:*`. Host modules are resolved at run time and must not be bundled.
-- **Bundling:** optional. Without `--bundle`, each file is compiled alone and `source` resolves the imports, which then need `.js` extensions.
+- **Bundling:** optional, and recommended for remote sources such as S3. Without `--bundle`, each file is compiled alone and `source` resolves the imports, which then need `.js` extensions; each import is read on the sandbox's owner goroutine, so a slow read stalls its timers. The entry module alone is fetched off it.
 
 Supported, because esbuild strips or rewrites them to plain JavaScript:
 

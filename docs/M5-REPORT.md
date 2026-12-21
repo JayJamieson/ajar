@@ -222,7 +222,7 @@ All are in `docs/DECISIONS.md`.
 - **Replay calls host functions.** The plan said a replay calls none. It calls them and skips only their `Host.Go` work.
 - **Goroutines that outlive `Close`.** Decided by the owner after the report. A journal `Write` that `Close` gives up on, or a `Read` still in progress when `Replay` returns, is unblocked with a past deadline (`SetWriteDeadline` or `SetReadDeadline`) or else `Close`, so its goroutine ends first (27d8a48, 9a11403). Only a bare `io.Writer` or `io.Reader` with neither method keeps its goroutine. `Config.Journal` and `Replay` document that ajar touches the caller's journal only after giving up on it.
 - **DECISIONS lines rewritten in place.** The M5 lines for `proc`, the journal, `Replay` and `Unreplayable` were rewritten after the reviews instead of corrected by new lines (be659c1, e178d51). They were written in this milestone and never reviewed. The earlier text is in `git show 6632308:docs/DECISIONS.md`.
-- **A design rule ajar already breaks.** `Source.Open` runs on the owner goroutine (`sandbox/modules.go:64-95`). This predates M5, and it breaks CLAUDE.md's "never block the VM goroutine". A 60 ms import stalled a 5 ms interval by 63 ms (measured; `docs/EKUMA-PATCHES.md` item 3). ajar can prefetch the entry module off the owner goroutine without Ekuma. Static imports below it need Ekuma patch 3. Not fixed in M5.
+- **Slow module reads on the owner goroutine.** Decided by the owner after the report. Before M5, `Source.Open` ran on the owner goroutine, against CLAUDE.md's "never block the VM goroutine": a 60 ms import stalled a 5 ms interval by 63 ms. `Load` now fetches its entry module off the owner goroutine (f71aa78). A 5 ms interval fired 13 times during a 60 ms entry fetch (measured). A deadline or `Close` during the fetch ends `Load` without poisoning, and record and replay cover it. Static imports below the entry and dynamic `import()` still block: the control test measured 0 ticks during a 60 ms static import. That lasts until Ekuma exposes a parsed module's static imports (`docs/EKUMA-PATCHES.md` item 3, which the owner will raise upstream). Bundling to one file avoids it, and `DESIGN.md`, `source.Source`, `source.S3` and the CLI's S3 config say so.
 - **`host.Args`.** Carried over from M4. Use `host.Args` instead of the `sandbox.Args` that was never built.
 
 ## Ekuma patches
@@ -243,12 +243,12 @@ None added. `go.mod` is unchanged in M5. `source/deps_test.go` keeps `proc` free
 6. **Recording gostd.** It would need journaling at gostd's own choke point. Should it be built after v1?
 7. **`Options.Cgroup`.** Should `proc` take a cgroup for consumers who have a delegated one?
 8. **Children of a child.** Processes a host function starts inherit the child's `RLIMIT_DATA` (inferred, not measured).
-9. **Slow imports.** Should prefetching the entry module off the owner goroutine come before v1?
+9. **Slow imports.** Decided: the entry module is fetched off the owner goroutine; unbundled imports still block until Ekuma patch 3.
 10. **The `Host` additions.** Accept `Effect` and `Unreplayable` as methods, or move them to an optional interface?
 
 ## Commits on `m5-hardening`
 
-The branch starts from `m4-examples` at ff1ec61. Its 77 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
+The branch starts from `m4-examples` at ff1ec61. Its 80 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
 - 2 for the plan and the Ekuma patch proposal
 - 9 that build `proc`, and 1 that keeps it out of the AWS SDK's graph
 - 8 that build record and replay
@@ -258,6 +258,7 @@ The branch starts from `m4-examples` at ff1ec61. Its 77 commits, this report inc
 - 1 that makes `Replay` read its journal off the owner goroutine
 - 4 docs commits after the reviews, this report and its corrections included
 - 3 for the owner's decision on journal goroutines: unblocking a given-up `Write`, a given-up `Read`, and these docs
+- 3 for the owner's decision on slow imports: the entry prefetch, its docs, and a fix to its control test
 
 The delegates' own branches are not needed, because everything on them is already on `m5-hardening`:
 - `m5-proc`, `m5-replay` and `m5-ekuma-patches` (the builders)
