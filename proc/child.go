@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: MIT
+
+package proc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/JayJamieson/ajar/sandbox"
+)
+
+// server is the child's side. Its reader takes the parent's frames, its
+// dispatcher serves Load and Call one at a time in arrival order and starts
+// each Run on its own goroutine, and replies go out under one write lock.
+type server struct {
+	sb       sandbox.Sandbox
+	deadline time.Duration // Limits.Deadline: when set, the dispatcher sends a start frame before each Load and Call
+
+	wmu sync.Mutex
+	out io.Writer
+
+	mu      sync.Mutex
+	jobs    map[uint64]*job // received and not answered
+	queue   []*job          // not yet taken by the dispatcher, in arrival order
+	closing bool
+	wake    chan struct{}
+	runs    sync.WaitGroup
+}
+
+// job is one request in the child.
+type job struct {
+	f       toChild
+	ctx     context.Context // ended with *parentContext when the parent's context ends
+	cancel  context.CancelCauseFunc
+	release func()
+	queued  bool
+}
+
+// serveChild is Main in a child: it returns the exit code.
+func serveChild(build Builder) int {
+	in, out := os.NewFile(3, "proc requests"), os.NewFile(4, "proc replies")
+	var ini toChild
+	if err := readFrame(in, &ini); err != nil || ini.Op != opInit {
+		fmt.Fprintf(os.Stderr, "proc: %s is set, but no init frame came on fd 3 (%v); only proc.New should start this program with it\n", childEnv, err)
+		return 2
+	}
+	s := &server{out: out, jobs: map[uint64]*job{}, wake: make(chan struct{}, 1)}
+	s.send(fromChild{Op: opHello})
+	grace := ini.Grace
+	if grace <= 0 {
+		grace = time.Second
+	}
+	if err := applyMemoryLimit(ini.MemoryLimit); err != nil {
+		s.send(fromChild{Op: opReady, Err: encodeError(err)})
+		return 1
+	}
+	cfg, err := callBuilder(build, ini.Params)
+	if err == nil {
+		if cfg.Name == "" {
+			cfg.Name = ini.Name
+		}
+		if cfg.Name == "" {
+			cfg.Name = fmt.Sprintf("proc-%d", os.Getpid())
+		}
+		if cfg.Log == nil {
+			cfg.Log = slog.New(slog.NewJSONHandler(logFrames{s}, &slog.HandlerOptions{Level: ini.LogLevel}))
+		}
+		s.sb, err = sandbox.New(cfg)
+	}
+	if err != nil {
+		s.send(fromChild{Op: opReady, Err: encodeError(err)})
+		return 1
+	}
+	s.deadline = cfg.Limits.Deadline
+	s.send(fromChild{Op: opReady, Deadline: s.deadline})
+
+	dispatched := make(chan struct{})
+	go func() {
+		defer close(dispatched)
+		s.dispatch()
+	}()
+	s.read(in)
+
+	// End of file: the parent closed the sandbox, or died. Nothing must keep
+	// this process alive past Grace, even a VM stuck in Go code.
+	time.AfterFunc(grace, func() { os.Exit(1) })
+	s.mu.Lock()
+	s.closing = true
+	queued := s.queue
+	s.queue = nil
+	for _, j := range queued {
+		j.queued = false
+	}
+	s.mu.Unlock()
+	s.signal()
+	for _, j := range queued {
+		s.answer(j, nil, sandbox.ErrClosed)
+	}
+	s.sb.Close()
+	<-dispatched
+	s.runs.Wait()
+	return 0
+}
+
+// callBuilder calls the consumer's Builder, turning a panic into an error
+// the parent can report.
+func callBuilder(build Builder, params json.RawMessage) (cfg sandbox.Config, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("proc: the Builder panicked: %v", p)
+		}
+	}()
+	return build(params)
+}
+
+// read takes the parent's frames until end of file.
+func (s *server) read(in io.Reader) {
+	for {
+		var f toChild
+		if err := readFrame(in, &f); err != nil {
+			return
+		}
+		switch f.Op {
+		case opLoad, opCall, opRun:
+			s.enqueue(f)
+		case opCancel:
+			s.mu.Lock()
+			j := s.jobs[f.ID]
+			s.mu.Unlock()
+			if j != nil {
+				j.cancel(&parentContext{id: f.ID})
+			}
+		}
+	}
+}
+
+// enqueue queues a request for the dispatcher. Its context ends when the
+// parent sends cancel or Within passes. If that happens while it is still
+// queued, it is answered at once and never run, as a request whose context
+// ends while it waits for the owner goroutine is in-process.
+func (s *server) enqueue(f toChild) {
+	j := &job{f: f, queued: true}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	stopDeadline := context.CancelFunc(func() {})
+	if f.Within > 0 {
+		ctx, stopDeadline = context.WithDeadlineCause(ctx, time.Now().Add(f.Within), &parentContext{id: f.ID})
+	}
+	j.ctx, j.cancel = ctx, cancel
+	stopWatch := context.AfterFunc(ctx, func() { s.dropQueued(j) })
+	j.release = func() {
+		stopWatch()
+		stopDeadline()
+		cancel(nil)
+	}
+	s.mu.Lock()
+	s.jobs[f.ID] = j
+	s.queue = append(s.queue, j)
+	s.mu.Unlock()
+	s.signal()
+}
+
+func (s *server) signal() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// dropQueued answers a job whose context ended before the dispatcher took it.
+func (s *server) dropQueued(j *job) {
+	s.mu.Lock()
+	if !j.queued {
+		s.mu.Unlock()
+		return
+	}
+	j.queued = false
+	s.queue = slices.DeleteFunc(s.queue, func(q *job) bool { return q == j })
+	s.mu.Unlock()
+	s.answer(j, nil, context.Cause(j.ctx))
+}
+
+// next takes the next queued job, or returns nil once the child is closing.
+func (s *server) next() *job {
+	for {
+		s.mu.Lock()
+		if s.closing {
+			s.mu.Unlock()
+			return nil
+		}
+		if len(s.queue) > 0 {
+			j := s.queue[0]
+			s.queue = s.queue[1:]
+			j.queued = false
+			s.mu.Unlock()
+			return j
+		}
+		s.mu.Unlock()
+		<-s.wake
+	}
+}
+
+// dispatch is the dispatcher goroutine.
+func (s *server) dispatch() {
+	for j := s.next(); j != nil; j = s.next() {
+		switch j.f.Op {
+		case opRun:
+			s.runs.Go(func() { s.answer(j, nil, s.sb.Run(j.ctx)) })
+		case opLoad:
+			s.started(j)
+			s.answer(j, nil, s.sb.Load(j.ctx, j.f.Entry))
+		case opCall:
+			args := make([]json.RawMessage, len(j.f.Args))
+			for i, a := range j.f.Args {
+				args[i] = json.RawMessage(a)
+			}
+			s.started(j)
+			res, err := s.sb.Call(j.ctx, j.f.Fn, args...)
+			s.answer(j, res, err)
+		}
+	}
+}
+
+// started tells the parent that a Load or Call has left the queue, when the
+// sandbox has a Limits.Deadline, so the parent can kill a child that misses
+// it by Grace.
+func (s *server) started(j *job) {
+	if s.deadline > 0 {
+		s.send(fromChild{Op: opStart, ID: j.f.ID})
+	}
+}
+
+// answer sends a job's done frame. A result too big for a frame is answered
+// with an error instead, and the sandbox stays usable.
+func (s *server) answer(j *job, res json.RawMessage, err error) {
+	s.mu.Lock()
+	delete(s.jobs, j.f.ID)
+	s.mu.Unlock()
+	j.release()
+	serr := error(nil)
+	if len(res) > maxFrame {
+		serr = &frameSizeError{size: len(res)}
+	} else {
+		serr = s.send(fromChild{Op: opDone, ID: j.f.ID, Result: res, Err: encodeError(err)})
+	}
+	if _, ok := errors.AsType[*frameSizeError](serr); ok {
+		s.send(fromChild{Op: opDone, ID: j.f.ID, Err: encodeError(fmt.Errorf("proc: the result is too big to return: %w", serr))})
+	}
+}
+
+// send writes one frame to the parent. A write error means the parent has
+// gone, which the reader finds out as end of file.
+func (s *server) send(f fromChild) error {
+	b, err := marshalFrame(f)
+	if err != nil {
+		return err
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	s.out.Write(b)
+	return nil
+}
+
+// logFrames sends each slog.JSONHandler record as a log frame. A record too
+// big for a frame is dropped.
+type logFrames struct{ s *server }
+
+func (l logFrames) Write(p []byte) (int, error) {
+	l.s.send(fromChild{Op: opLog, Record: p})
+	return len(p), nil
+}

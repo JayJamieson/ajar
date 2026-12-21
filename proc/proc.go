@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+
+// Package proc runs a sandbox in a child process, so that a script that uses
+// too much memory, or a VM that does not stop, takes down only its own
+// process and never the program or its other sandboxes.
+//
+// The child is the consumer's own program, started again from
+// os.Executable(): installers and host modules are Go code, so only the
+// consumer's binary can rebuild them. Call Main first in main, or in
+// TestMain. In a child it builds the sandbox's Config with the consumer's
+// Builder from the parameters New sent, serves the parent until it is
+// closed, and exits. In any other process it returns at once.
+//
+//	func main() {
+//		proc.Main(func(params json.RawMessage) (sandbox.Config, error) {
+//			var p struct{ Tenant, Version string }
+//			if err := json.Unmarshal(params, &p); err != nil {
+//				return sandbox.Config{}, err
+//			}
+//			return sandbox.Config{
+//				Source:  source.Dir(filepath.Join("hooks", p.Tenant, p.Version)),
+//				Globals: []sandbox.Installer{platform.Core(), inputs},
+//				Limits:  limits.Call{Deadline: time.Second},
+//			}, nil
+//		})
+//		// The program as usual, which makes child sandboxes with:
+//		sb, err := proc.New(ctx, proc.Options{
+//			Params:      json.RawMessage(`{"Tenant":"acme","Version":"v7"}`),
+//			MemoryLimit: 256 << 20,
+//		})
+//	}
+//
+// The sandbox New returns keeps the contracts of sandbox.New's: requests run
+// one at a time in FIFO order, a Call made while Run is active is served
+// between Run's events, a deadline or an ended context poisons a Load or
+// Call but not Run, and errors match sandbox.ErrDeadline, ErrPoisoned,
+// ErrClosed and ErrStalled, with *sandbox.ScriptError and *limits.Error
+// found by errors.As. It differs in these ways:
+//
+//   - A child that maps more than MemoryLimit beyond its start-up size dies.
+//     The request it was serving, and every later one, fail with an error
+//     that matches ErrMemoryLimit, ErrExited and sandbox.ErrPoisoned.
+//   - A child that ends for any other reason without Close poisons the
+//     sandbox with an error that matches ErrExited.
+//   - A Load or Call whose context or Limits.Deadline has ended, and whose
+//     child has not answered Grace later, is killed, so deadlines hold even
+//     when the VM is stuck in Go code. Run is not.
+//   - Context values do not reach the child. A context's cancellation and
+//     deadline do, and an error that a context caused carries the caller's
+//     own cause.
+//   - The Config, its Clock, Rand and host modules live in the child. A fake
+//     clock in the parent cannot move the child's time, and a host function
+//     cannot reach the parent's state.
+//   - Console records reach Options.Log with the child's times.
+//   - A request, or a result, whose JSON is over 64 MiB fails without
+//     reaching the other side, and the sandbox stays usable.
+//   - It costs a process: a few milliseconds to start, about 11 MiB, and a
+//     few times the latency of an in-process Call.
+//
+// Memory limits need Linux. Elsewhere New fails when MemoryLimit is set.
+package proc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"runtime"
+	"time"
+
+	"github.com/JayJamieson/ajar/sandbox"
+)
+
+// Builder builds the sandbox's Config in the child from Options.Params. It
+// runs once per child, inside the memory limit, before any JavaScript. If it
+// leaves Log nil, console records go to the parent's Options.Log. If it
+// leaves Name empty, Options.Name is used, or else "proc-" and the child's
+// process id.
+type Builder func(params json.RawMessage) (sandbox.Config, error)
+
+// Options configures a child-process sandbox.
+type Options struct {
+	// Params is passed to the child's Builder. It must be JSON, or nil.
+	Params json.RawMessage
+	// Name is the child sandbox's Config.Name when the Builder leaves it
+	// empty.
+	Name string
+	// MemoryLimit is how many bytes the child may map beyond what it had
+	// mapped when Main started (about 76 MiB on linux/amd64, measured as
+	// RLIMIT_DATA counts it). Going over kills the child. Zero means no
+	// limit.
+	MemoryLimit int64
+	// Grace is how long a child has to answer after a Load or Call's
+	// context or deadline ends, and to exit after Close or after its parent
+	// dies, before it is killed. Zero means one second.
+	Grace time.Duration
+	// Log receives the child's console records. Nil means slog.Default().
+	Log *slog.Logger
+	// Stderr receives the child's standard output and error. Nil discards
+	// them; the first fatal error line is kept for the errors either way.
+	Stderr io.Writer
+	// Path is the program to start. Empty means os.Executable(). It must
+	// call Main.
+	Path string
+}
+
+var (
+	// ErrExited matches the errors of a sandbox whose child process ended
+	// without being closed: out of memory, crashed, killed from outside, or
+	// killed by the parent after a missed deadline. Those errors also match
+	// sandbox.ErrPoisoned.
+	ErrExited = errors.New("proc: child process exited")
+	// ErrMemoryLimit matches the ErrExited errors of a child that ran out
+	// of memory under Options.MemoryLimit.
+	ErrMemoryLimit = errors.New("proc: memory limit exceeded")
+)
+
+// childEnv marks a process that New started. Main removes it, so a child
+// that serves does not pass it on, and New refuses to run in a process that
+// still has it: that child did not call Main and is running the program's
+// ordinary main, which must not start children of its own.
+const childEnv = "AJAR_PROC_CHILD"
+
+var errNoMain = errors.New("proc: New was called in a child process that did not call proc.Main; call proc.Main first in main (or TestMain)")
+
+var errMemoryLimitUnsupported = fmt.Errorf("proc: Options.MemoryLimit needs Linux, not %s", runtime.GOOS)
+
+// Main serves a sandbox and exits if New started this process, and returns
+// at once otherwise. Call it before the program does anything else.
+func Main(build Builder) {
+	if os.Getenv(childEnv) == "" {
+		return
+	}
+	os.Unsetenv(childEnv)
+	os.Exit(serveChild(build))
+}
+
+// New starts a child process running Options.Path, which must call Main,
+// and returns a sandbox served by it once the child's Builder and
+// sandbox.New have succeeded. ctx bounds the start, not the sandbox. If the
+// child exits before it is ready, the error matches ErrExited.
+func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
+	switch {
+	case os.Getenv(childEnv) != "":
+		return nil, errNoMain
+	case opts.MemoryLimit < 0:
+		return nil, fmt.Errorf("proc: Options.MemoryLimit is negative (%d)", opts.MemoryLimit)
+	case opts.MemoryLimit > 0 && !memoryLimitSupported:
+		return nil, errMemoryLimitUnsupported
+	case opts.Grace < 0:
+		return nil, fmt.Errorf("proc: Options.Grace is negative (%v)", opts.Grace)
+	case len(opts.Params) > 0 && !json.Valid(opts.Params):
+		return nil, errors.New("proc: Options.Params is not JSON")
+	}
+	if opts.Grace == 0 {
+		opts.Grace = time.Second
+	}
+	if opts.Log == nil {
+		opts.Log = slog.Default()
+	}
+	if opts.Path == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, fmt.Errorf("proc: finding the program to start: %w", err)
+		}
+		opts.Path = exe
+	}
+	return start(ctx, opts)
+}
