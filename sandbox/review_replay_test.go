@@ -332,3 +332,39 @@ func TestReviewReplayOfGCDependentRun(t *testing.T) {
 		t.Errorf("Replay of an unchanged run: %v", err)
 	}
 }
+
+// TestReviewStallProbeReadsTheClock has a Host.GoWait whose blocked
+// function reads Host.Clock. Both are on the owner goroutine, which the
+// Journal and GoWait docs allow, so the recording journals the reading. A
+// replay takes the idle decision from the journal and never calls blocked,
+// so it does not consume the reading and an unchanged run diverges. (The
+// recording's probe count and order also follow Go's map iteration order in
+// stalled, so a replay could not repeat them either.)
+func TestReviewStallProbeReadsTheClock(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	waiter := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		wait := vm.FuncOf("wait", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			deadline := h.Clock().Now().Add(time.Hour)
+			return h.GoWait(
+				func(ctx context.Context) (any, error) { <-ctx.Done(); return nil, ctx.Err() },
+				func() bool { return h.Clock().Now().Before(deadline) },
+			), nil
+		})
+		return h.DefineModule("app:wait", vm.NewSyntheticModule("app:wait", map[string]ekuma.Value{"wait": wait}))
+	})
+	cfg := sandbox.Config{
+		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`import { wait } from "app:wait"; export async function f() { await wait(); }`)}}),
+		Globals: []sandbox.Installer{waiter},
+	}
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		if _, err := sb.Call(ctx, "f"); !errors.Is(err, sandbox.ErrStalled) {
+			t.Fatalf("f = %v; want ErrStalled", err)
+		}
+	})
+	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal)); err != nil {
+		t.Errorf("Replay of an unchanged run: %v", err)
+	}
+}
