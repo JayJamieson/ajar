@@ -75,8 +75,9 @@ var ticking = fstest.MapFS{
 }
 
 // ticksDuringSlowOpen loads main.js, runs its interval, loads entry while
-// Run is active, and returns how many ticks fell inside slow.js's Open. A
-// non-nil journal records the run.
+// Run is active, and returns how many ticks fell strictly inside slow.js's
+// Open, leaving out the milliseconds it started and ended in. A non-nil
+// journal records the run.
 func ticksDuringSlowOpen(t *testing.T, entry string, journal *bytes.Buffer) (ticks string, cfg sandbox.Config) {
 	t.Helper()
 	src := &slowSource{files: ticking, slow: map[string]time.Duration{"slow.js": 60 * time.Millisecond}, opened: make(chan string, 1)}
@@ -92,7 +93,9 @@ func ticksDuringSlowOpen(t *testing.T, entry string, journal *bytes.Buffer) (tic
 	time.Sleep(20 * time.Millisecond) // let the interval settle into its rhythm
 	mustLoad(t, sb, entry)
 	start, end := src.window()
-	ticks = call(t, sb, "ticksIn", start, end)
+	// Only the interior: a tick in the millisecond Open started or ended
+	// can fire just before the owner enters Open or just after it returns.
+	ticks = call(t, sb, "ticksIn", start+1, end-1)
 	stopRun()
 	if err := <-runDone; !errors.Is(err, context.Canceled) {
 		t.Errorf("Run = %v; want context.Canceled", err)
@@ -126,7 +129,7 @@ func TestSlowStaticImportStillStallsTimers(t *testing.T) {
 	ticks, _ := ticksDuringSlowOpen(t, "static.js", nil)
 	var n int
 	json.Unmarshal([]byte(ticks), &n)
-	if n > 1 {
+	if n > 0 {
 		t.Errorf("%d ticks fell inside a 60 ms static import; the loader no longer blocks, so update the limit in the docs", n)
 	}
 }
