@@ -6,17 +6,13 @@ package host_test
 // JavaScript, and its generated .d.ts type-checks against the same script.
 
 import (
-	"context"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/JayJamieson/ajar/host"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/internal/sbtest"
+	"github.com/JayJamieson/ajar/internal/tsctest"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 )
@@ -74,11 +70,11 @@ func TestDemo1TypedBindingFromJS(t *testing.T) {
 // Demo 2: the generated .d.ts type-checks against the sample script, and a
 // copy of it with a wrong argument type does not.
 func TestDemo2DTSTypeChecks(t *testing.T) {
-	tsc := findTSC(t)
+	tsc := tsctest.Find(t)
 	dts := geoModule().DTS() + "\n" + LibAndShapes()
 
 	t.Run("sample passes", func(t *testing.T) {
-		if out, err := typeCheck(t, tsc, dts, sampleJS); err != nil {
+		if out, err := tsctest.Check(t, tsc, map[string]string{"modules.d.ts": dts, "sample.js": sampleJS}); err != nil {
 			t.Fatalf("tsc rejected the sample: %v\n%s", err, out)
 		}
 	})
@@ -87,7 +83,7 @@ func TestDemo2DTSTypeChecks(t *testing.T) {
 		if broken == sampleJS {
 			t.Fatal("the sample changed; update the broken copy")
 		}
-		out, err := typeCheck(t, tsc, dts, broken)
+		out, err := tsctest.Check(t, tsc, map[string]string{"modules.d.ts": dts, "sample.js": broken})
 		if err == nil {
 			t.Fatalf("tsc accepted a string where a Point is required:\n%s", out)
 		}
@@ -101,73 +97,4 @@ func TestDemo2DTSTypeChecks(t *testing.T) {
 // every construct DTS can produce is valid TypeScript.
 func LibAndShapes() string {
 	return host.LibDTS() + "\n" + shapesModule().DTS()
-}
-
-// tscVersion pins the TypeScript compiler fetched through npx.
-const tscVersion = "7.1.2"
-
-// findTSC returns the command that runs tsc: $AJAR_TSC if set, else npx
-// fetching TypeScript. Without Node, or when npx cannot fetch TypeScript, it
-// skips the test; a set but broken $AJAR_TSC fails it.
-func findTSC(t *testing.T) []string {
-	t.Helper()
-	var cmd []string
-	if p := os.Getenv("AJAR_TSC"); p != "" {
-		cmd = []string{p}
-	} else {
-		npx, err := exec.LookPath("npx")
-		if err != nil {
-			t.Skip("type-checking needs tsc: npx is not on PATH and AJAR_TSC is not set")
-		}
-		cmd = []string{npx, "--yes", "--package=typescript@" + tscVersion, "--", "tsc"}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, cmd[0], append(cmd[1:], "--version")...).CombinedOutput()
-	switch {
-	case err != nil && os.Getenv("AJAR_TSC") != "":
-		t.Fatalf("AJAR_TSC=%s cannot run: %v\n%s", cmd[0], err, out)
-	case err != nil:
-		t.Skipf("tsc cannot run through npx (offline?): %v\n%s", err, out)
-	}
-	t.Logf("using %s", strings.TrimSpace(lastLine(string(out))))
-	return cmd
-}
-
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return lines[len(lines)-1]
-}
-
-const tsconfig = `{
-  "compilerOptions": {
-    "strict": true,
-    "noEmit": true,
-    "allowJs": true,
-    "checkJs": true,
-    "target": "esnext",
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "lib": ["es2024"],
-    "types": []
-  },
-  "files": ["modules.d.ts", "sample.js"]
-}
-`
-
-// typeCheck runs tsc over the declarations and a script, returning its output.
-func typeCheck(t *testing.T, tsc []string, dts, script string) (string, error) {
-	t.Helper()
-	dir := t.TempDir()
-	for name, body := range map[string]string{"tsconfig.json": tsconfig, "modules.d.ts": dts, "sample.js": script} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, tsc[0], append(tsc[1:], "-p", "tsconfig.json")...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	return string(out), err
 }
