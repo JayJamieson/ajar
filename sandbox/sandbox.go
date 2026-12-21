@@ -128,6 +128,15 @@ var nextID atomic.Uint64
 // owned by a new goroutine. Without installers the VM has only the
 // ECMAScript built-ins: no console and no timers.
 func New(cfg Config) (Sandbox, error) {
+	s, err := newSandbox(cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// newSandbox builds and starts a sandbox, which replays rep if it is set.
+func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 	if cfg.Clock == nil {
 		cfg.Clock = clock.Real()
 	}
@@ -155,7 +164,9 @@ func New(cfg Config) (Sandbox, error) {
 		timerByID:   map[int]*timer{},
 		waits:       map[uint64]func() bool{},
 	}
-	if cfg.Journal != nil {
+	if rep != nil {
+		s.rep, rep.s = rep, s
+	} else if cfg.Journal != nil {
 		if err := checkReplayable(cfg.Globals); err != nil {
 			return nil, err
 		}
@@ -229,20 +240,26 @@ type sandbox struct {
 	runErr      error // first uncaught error while Run is active
 	cleanups    []func()
 	rec         *recorder // Config.Journal is set
+	rep         *replayer // the sandbox is replaying a journal
 }
 
 func (s *sandbox) Poisoned() bool { return s.poisonErr.Load() != nil }
 
 func (s *sandbox) Close() error {
-	s.closeOnce.Do(func() {
-		close(s.closing)
-		s.endLife(ErrClosed)
-	})
+	s.shut()
 	<-s.exited
 	if s.rec != nil {
 		return s.rec.error()
 	}
 	return nil
+}
+
+// shut starts closing the sandbox, once.
+func (s *sandbox) shut() {
+	s.closeOnce.Do(func() {
+		close(s.closing)
+		s.endLife(ErrClosed)
+	})
 }
 
 func (s *sandbox) Load(ctx context.Context, entry string) error {

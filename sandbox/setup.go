@@ -43,8 +43,11 @@ func (s *sandbox) setup() (err error) {
 			return fmt.Errorf("sandbox: Globals[%d]: %w", i, err)
 		}
 	}
-	if s.rec != nil {
+	switch {
+	case s.rec != nil:
 		s.rec.emit(event{K: kReady, Mods: moduleNames(s.hostModules)})
+	case s.rep != nil:
+		s.rep.ready(moduleNames(s.hostModules))
 	}
 	return nil
 }

@@ -34,6 +34,8 @@ type request struct {
 	err  error
 	done chan struct{}
 	n    int // number in the order the owner took requests, from 1
+
+	cancel context.CancelCauseFunc // a replay's: ends ctx where the journal says it ended
 }
 
 func newRequest(ctx context.Context, m method, name string, args []json.RawMessage) *request {
@@ -68,6 +70,10 @@ func (s *sandbox) own(ready chan<- error) {
 		return
 	}
 	ready <- nil
+	if s.rep != nil {
+		s.rep.drive()
+		return
+	}
 	for {
 		select {
 		case r := <-s.reqs:
@@ -85,27 +91,30 @@ func (s *sandbox) handle(r *request, v via) {
 	r.n = s.lastN
 	outer := s.cur
 	s.cur = r
-	// A refusal the journal must record: a replay cannot tell when Close
-	// happened or a context ended, but it does poison itself again.
-	var refusal, unforeseen error
+	// The journal says why r was refused only when a replay cannot tell: when
+	// Close came or a context ended. A replay poisons itself again.
+	var refusal, cause error
 	switch {
 	case s.closed():
-		refusal, unforeseen = ErrClosed, ErrClosed
+		refusal, cause = ErrClosed, ErrClosed
 	case s.Poisoned():
 		refusal = s.poisonErr.Load()
 	case r.ctx.Err() != nil:
 		refusal = context.Cause(r.ctx)
-		unforeseen = refusal
+		cause = refusal
 	}
 	if s.rec != nil {
-		s.rec.request(r, v, unforeseen)
+		s.rec.request(r, v, cause)
 	}
 	defer func() {
-		if s.rec != nil {
+		switch {
+		case s.rec != nil:
 			s.rec.done(r)
 			if outer == nil {
 				s.rec.flush()
 			}
+		case s.rep != nil:
+			s.rep.done(r)
 		}
 		s.cur = outer
 		close(r.done)
@@ -221,7 +230,7 @@ func (s *sandbox) runCleanups() {
 // poisoning, with limits.Call.Deadline starting now and a fresh limits.Budget.
 func (s *sandbox) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := s.runContext(limits.NewContext(ctx, limits.NewBudget(s.cfg.Limits)))
-	if d := s.cfg.Limits.Deadline; d > 0 {
+	if d := s.cfg.Limits.Deadline; d > 0 && s.rep == nil { // a replay ends calls where the journal says
 		var cancelT context.CancelFunc
 		ctx, cancelT = context.WithDeadlineCause(ctx, time.Now().Add(d), ErrDeadline)
 		return ctx, func() { cancelT(); cancel() }
@@ -241,6 +250,9 @@ func (s *sandbox) runContext(ctx context.Context) (context.Context, context.Canc
 // even if no JavaScript was running, because its promise is left
 // half-finished in the VM.
 func (s *sandbox) stopped(ctx context.Context, at endSite) error {
+	if s.rep != nil {
+		return s.rep.end()
+	}
 	if s.closed() {
 		s.journalEnd(at, ErrClosed, false)
 		return ErrClosed
@@ -310,8 +322,8 @@ func (s *sandbox) scriptError(ctx context.Context, se *ekuma.ScriptError) error 
 // callback or an unhandled rejection. While Run is active, the first one ends
 // Run.
 func (s *sandbox) uncaught(err error, what string) {
-	s.effect("uncaught "+what, err.Error())
 	s.log.Error("uncaught "+what, "error", err.Error())
+	s.effect("uncaught "+what, err.Error())
 	if s.running && s.runErr == nil {
 		s.runErr = err
 	}
@@ -319,7 +331,10 @@ func (s *sandbox) uncaught(err error, what string) {
 
 // effect is Host.Effect.
 func (s *sandbox) effect(name, data string) {
-	if s.rec != nil {
+	switch {
+	case s.rec != nil:
 		s.rec.emit(event{K: kEffect, Name: name, Data: data})
+	case s.rep != nil:
+		s.rep.effect(name, data)
 	}
 }

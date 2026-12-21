@@ -77,8 +77,11 @@ func (s *sandbox) module(ctx context.Context, name string) (*ekuma.Module, error
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: module %q: %w", name, err)
 	}
-	if s.rec != nil {
+	switch {
+	case s.rec != nil:
 		s.rec.emit(event{K: kMod, Name: name, Data: version})
+	case s.rep != nil:
+		s.rep.module(name, version)
 	}
 	var m *ekuma.Module
 	if path.Ext(name) == ".json" {

@@ -10,8 +10,11 @@ package sandbox
 //	hdr     v, name, limits    first line: format version 1, the sandbox's name and limits
 //	ready   mods               setup finished; the host modules it defined, sorted
 //	mod     name, data         a source module was opened at version data
-//	now     t                  a clock reading, in Unix nanoseconds
-//	rand    b, e               random bytes read (base64), and the read's error
+//	now     t, z, zo           a clock reading, in Unix nanoseconds; when its location
+//	                           is not time.Local, z is "UTC" or the zone's name and zo
+//	                           its offset in seconds at that instant
+//	rand    b, of, e           random bytes read (base64); of, the bytes asked for
+//	                           when fewer were read; and the read's error
 //	req     n, via, m, name, args, cause, e
 //	                           request n was taken: via top (between requests), ready
 //	                           or wait (from a step while Run is active); m is Load,
@@ -95,11 +98,10 @@ const (
 type endSite string
 
 const (
-	atStep  endSite = "step"
-	atFlush endSite = "flush"
-	atOp    endSite = "op"
-	atWait  endSite = "wait"
-	atJS    endSite = "js"
+	atStep endSite = "step"
+	atOp   endSite = "op"
+	atWait endSite = "wait"
+	atJS   endSite = "js"
 )
 
 // event is one journal line. See the format above.
@@ -111,7 +113,10 @@ type event struct {
 	Mods   []string        `json:"mods,omitempty"`
 	Data   string          `json:"data,omitempty"`
 	T      int64           `json:"t,omitempty"`
+	Zone   string          `json:"z,omitempty"`
+	Offset int             `json:"zo,omitempty"`
 	B      []byte          `json:"b,omitempty"`
+	Of     int             `json:"of,omitempty"`
 	N      int             `json:"n,omitempty"`
 	Via    via             `json:"via,omitempty"`
 	M      method          `json:"m,omitempty"`
@@ -251,6 +256,14 @@ func moduleNames(m map[string]*ekuma.Module) []string {
 
 func text(s string) *string { return &s }
 
+// size is how many bytes a rand event's read asked for.
+func (e *event) size() int {
+	if e.Of > 0 {
+		return e.Of
+	}
+	return len(e.B)
+}
+
 // errorText returns err's text as a replay can reject with it: an error
 // Ekuma turns into a plain Error with that message. A *ScriptError carries a
 // JavaScript value instead, and a nil pointer or a panicking Error method
@@ -353,7 +366,15 @@ type recClock struct {
 
 func (c recClock) Now() time.Time {
 	t := c.c.Now().Round(0)
-	c.r.emit(event{K: kNow, T: t.UnixNano()})
+	e := event{K: kNow, T: t.UnixNano()}
+	switch t.Location() {
+	case time.Local:
+	case time.UTC:
+		e.Zone = "UTC"
+	default:
+		e.Zone, e.Offset = t.Zone()
+	}
+	c.r.emit(e)
 	return t
 }
 
@@ -369,6 +390,9 @@ type recRand struct {
 func (x recRand) Read(p []byte) (int, error) {
 	n, err := x.r.Read(p)
 	e := event{K: kRand, B: slices.Clone(p[:n])}
+	if n < len(p) {
+		e.Of = len(p)
+	}
 	if err != nil {
 		e.E = text(err.Error())
 	}

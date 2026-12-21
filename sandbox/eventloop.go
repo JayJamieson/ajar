@@ -158,6 +158,12 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked f
 	if blocked != nil {
 		s.waits[c.op] = blocked
 	}
+	if s.rep != nil {
+		// A replay never runs Go work: the journal says when the operation
+		// settled, and with what.
+		s.rep.ops[c.op] = res
+		return p
+	}
 	life := s.life
 	go func() {
 		c.v, c.err, c.panic = runWork(work, life)
@@ -191,6 +197,9 @@ func (s *sandbox) complete(ctx context.Context, c completion, serving bool, v vi
 	}
 	s.pending--
 	delete(s.waits, c.op)
+	if s.rep != nil {
+		s.rep.observe(atOp)
+	}
 	if ctx.Err() != nil {
 		// The completion raced with the end of the call; the end wins, so a
 		// closing sandbox reports ErrClosed rather than a rejected promise.
@@ -210,6 +219,9 @@ func (s *sandbox) complete(ctx context.Context, c completion, serving bool, v vi
 // those was ready it blocks until one is. It reports idle when nothing
 // is pending, so nothing could ever happen without a new request.
 func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
+	if s.rep != nil {
+		s.rep.observe(atStep)
+	}
 	// Close is seen through ended, as a context's end is, so that the journal
 	// records where the owner saw it.
 	if s.closed() {
@@ -227,6 +239,9 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	progressed, err := s.fireDue(ctx)
 	if err != nil {
 		return false, err
+	}
+	if s.rep != nil {
+		return s.rep.step(ctx, serve, progressed)
 	}
 	select {
 	case c := <-s.completions:
@@ -300,6 +315,9 @@ func (s *sandbox) stalled() bool {
 // closed, while no JavaScript was running; the owner saw it at site at. Run
 // (serving) just stops; a Load or Call is poisoned.
 func (s *sandbox) ended(ctx context.Context, serving bool, at endSite) error {
+	if s.rep != nil {
+		return s.rep.end()
+	}
 	if !serving {
 		return s.stopped(ctx, at)
 	}
@@ -368,6 +386,9 @@ func (s *sandbox) onUnhandledRejection(_ context.Context, promise, reason ekuma.
 func (s *sandbox) flushRejections(ctx context.Context) {
 	if len(s.rejections) == 0 || s.poisonErr.Load() != nil {
 		return
+	}
+	if s.rep != nil {
+		s.rep.keep()
 	}
 	if ctx.Err() != nil {
 		// The rejections stay for a later flush. Leaving them is a decision
