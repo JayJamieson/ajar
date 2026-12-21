@@ -501,15 +501,15 @@ func (p *replayer) done(r *request) {
 
 // step is the rest of sandbox.step in a replay, after the timer pass: it
 // takes what the journal says the recorded step took.
-func (p *replayer) step(ctx context.Context, serve, progressed bool) (bool, error) {
+func (p *replayer) step(ctx context.Context, f stepFor, progressed bool) (bool, error) {
 	s := p.s
 	if p.next(kOp, viaReady) {
-		if err := p.complete(ctx, serve, viaReady); err != nil {
+		if err := p.complete(ctx, f, viaReady); err != nil {
 			return false, err
 		}
 		progressed = true
 	}
-	if serve && p.next(kReq, viaReady) {
+	if f == forRun && p.next(kReq, viaReady) {
 		s.handle(p.request(), viaReady)
 		progressed = true
 	}
@@ -526,13 +526,13 @@ func (p *replayer) step(ctx context.Context, serve, progressed bool) (bool, erro
 	p.observe(atWait)
 	switch {
 	case ctx.Err() != nil:
-		return false, s.ended(ctx, serve, atWait)
+		return false, s.ended(ctx, f, atWait)
 	case p.next(kWake, ""):
 		p.consume()
 		return false, nil
 	case p.next(kOp, viaWait):
-		return false, p.complete(ctx, serve, viaWait)
-	case serve && p.next(kReq, viaWait):
+		return false, p.complete(ctx, f, viaWait)
+	case f == forRun && p.next(kReq, viaWait):
 		s.handle(p.request(), viaWait)
 		return false, nil
 	}
@@ -541,7 +541,7 @@ func (p *replayer) step(ctx context.Context, serve, progressed bool) (bool, erro
 }
 
 // complete settles the Go operation that the next event, an op, settled.
-func (p *replayer) complete(ctx context.Context, serve bool, v via) error {
+func (p *replayer) complete(ctx context.Context, f stepFor, v via) error {
 	e := p.peek()
 	res, ok := p.ops[e.Op]
 	if !ok {
@@ -566,7 +566,7 @@ func (p *replayer) complete(ctx context.Context, serve bool, v via) error {
 		}
 	}
 	p.consume()
-	return p.s.complete(ctx, c, serve, v)
+	return p.s.complete(ctx, c, f, v)
 }
 
 // dropped reports that the op about to be consumed was dropped unsettled,

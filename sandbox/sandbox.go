@@ -249,7 +249,6 @@ type sandbox struct {
 	awaiting    []ekuma.Value
 	rejections  []rejection
 	running     bool  // Run is active
-	fetching    bool  // Load is waiting for its entry module's fetch
 	runErr      error // first uncaught error while Run is active
 	cleanups    []func()
 	rec         *recorder // set while recording

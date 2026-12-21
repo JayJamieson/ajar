@@ -173,9 +173,7 @@ func (s *sandbox) entryModule(ctx context.Context, name string) (*ekuma.Module, 
 		s.rep.observe(atOp)
 	}
 	if ctx.Err() != nil {
-		defer func(was bool) { s.fetching = was }(s.fetching)
-		s.fetching = true
-		return nil, s.ended(ctx, false, atOp)
+		return nil, s.ended(ctx, forFetch, atOp)
 	}
 	var m *ekuma.Module
 	var err error
@@ -197,13 +195,11 @@ func (s *sandbox) entryModule(ctx context.Context, name string) (*ekuma.Module, 
 // completions meanwhile. A context or Close that ends the wait leaves the
 // sandbox usable, because no JavaScript of the Load has run.
 func (s *sandbox) awaitFetch(ctx context.Context, p ekuma.Value) error {
-	defer func(was bool) { s.fetching = was }(s.fetching)
-	s.fetching = true
 	for {
 		if st, _ := p.PromiseState(); st != ekuma.PromisePending {
 			return nil
 		}
-		if _, err := s.step(ctx, false); err != nil {
+		if _, err := s.step(ctx, forFetch); err != nil {
 			return err
 		}
 	}
