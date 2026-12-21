@@ -187,7 +187,22 @@ Elements of the other kinds keep their kind types, and map keys keep the M3 rule
 ## Commits on `m4-examples`
 
 ```
-COMMITS
+92c2dc5 docs: M4 plan
+02b51d8 docs: M4 plan says the examples' tests may use the leak check
+a2cf7d7 examples: tickloop, a deterministic game loop on a fake clock and a seeded random source
+ea06bea bridge: host's .d.ts type generator moves here so gostd can use it
+ec35936 gostd: GrantedDTS types JSON elements from their Go types
+25d223c docs: decision on typing granted elements by their Go types
+7a32fd7 examples: workerpool, the design's crawler with eight JS workers and a semaphore of four
+176bcb3 examples: sharedchan, a Go-owned channel granted to a sandbox and read by a Go goroutine
+aae9372 examples: geo, a typed host binding and the .d.ts generated from its Go types
+015799c examples: actors, one sandbox per object id with a mailbox, a storage module over the consumer's store and an alarm ticker
+f3534e1 examples: handlers, Workers-style fetch handlers served by a sandbox pool that replaces a sandbox after N calls or any error
+c3ccd60 examples: handlers tests for concurrent requests, replacement after the call limit, an error and a deadline, and Close with waiting requests
+ca9b8a6 examples: hooks, a sandbox per tenant code version with a deadline and Go-side validation of the result
+061b4e5 docs: M4 decisions on example imports, sandbox.Args and the awaited spawn
+cf24074 examples: one test builds and runs every example and checks it imports only public packages
+0a92bf4 docs: M4 report
 ```
 
 ## Open questions for the owner
