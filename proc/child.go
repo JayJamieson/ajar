@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/JayJamieson/ajar/sandbox"
 )
@@ -300,24 +299,6 @@ type logFrames struct{ s *server }
 func (l logFrames) Write(p []byte) (int, error) {
 	l.s.send(fromChild{Op: opLog}, p)
 	return len(p), nil
-}
-
-// maxText is how much of a log message or attribute crosses from the child.
-// A script decides how long they are, and each costs the parent several
-// copies of itself as it is decoded and handled.
-const maxText = 64 << 10
-
-// cut returns s, cut to maxText bytes at a UTF-8 boundary with a note of how
-// much was cut.
-func cut(s string) string {
-	if len(s) <= maxText {
-		return s
-	}
-	i := maxText
-	for !utf8.RuneStart(s[i]) {
-		i--
-	}
-	return fmt.Sprintf("%s… [%d bytes cut]", s[:i], len(s)-i)
 }
 
 // cutText cuts a record's message, and the text of its string and error

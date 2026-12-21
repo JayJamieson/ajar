@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
@@ -125,7 +126,8 @@ const (
 //	                                                fs.ErrNotExist when the child's did
 //
 // A rebuilt error whose text differs from the child's, because the child's
-// was wrapped, keeps the child's text and unwraps to the rebuilt one.
+// was wrapped, keeps the child's text and unwraps to the rebuilt one. Texts
+// longer than maxText, and a script error's message and stack, arrive cut.
 type wireError struct {
 	Kind     string               `json:"kind"`
 	Text     string               `json:"text,omitempty"`
@@ -136,6 +138,25 @@ type wireError struct {
 	NotExist bool                 `json:"notExist,omitempty"`
 }
 
+// maxText is how much of a log message or attribute, or of an error's text,
+// message or stack, crosses from the child. A script decides how long they
+// are, and each costs the parent several copies of itself as it is decoded
+// and handled.
+const maxText = 64 << 10
+
+// cut returns s, cut to maxText bytes at a UTF-8 boundary with a note of how
+// much was cut.
+func cut(s string) string {
+	if len(s) <= maxText {
+		return s
+	}
+	i := maxText
+	for !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return fmt.Sprintf("%s… [%d bytes cut]", s[:i], len(s)-i)
+}
+
 // parentContext is the cause the child gives a request's context when the
 // parent's context for it ended: by the Within timer or a cancel frame. Only
 // the parent knows the real cause, so encodeError sends the request's id.
@@ -143,12 +164,14 @@ type parentContext struct{ id uint64 }
 
 func (e *parentContext) Error() string { return "proc: the caller's context ended" }
 
-// encodeError classifies an error from the child's sandbox.
+// encodeError classifies an error from the child's sandbox. Its texts are
+// cut to maxText, and a *sandbox.ScriptError's text is not sent apart from
+// its fields, so an exception of any size keeps its type.
 func encodeError(err error) *wireError {
 	if err == nil {
 		return nil
 	}
-	w := &wireError{Text: err.Error()}
+	w := &wireError{Text: cut(err.Error())}
 	pc, isContext := errors.AsType[*parentContext](err)
 	switch {
 	case errors.Is(err, sandbox.ErrPoisoned):
@@ -166,7 +189,10 @@ func encodeError(err error) *wireError {
 		w.Kind = kindDeadline
 	default:
 		if se, ok := errors.AsType[*sandbox.ScriptError](err); ok {
-			w.Kind, w.Script = kindScript, se
+			w.Kind, w.Script = kindScript, &sandbox.ScriptError{Name: se.Name, Message: cut(se.Message), Stack: cut(se.Stack)}
+			if err == error(se) {
+				w.Text = ""
+			}
 		} else if le, ok := errors.AsType[*limits.Error](err); ok {
 			w.Kind, w.Limit = kindLimit, le
 		} else {
@@ -218,7 +244,7 @@ func decodeError(w *wireError, callerCause func(id uint64) error) error {
 		}
 		base = fs.ErrNotExist
 	}
-	if base.Error() != w.Text {
+	if w.Text != "" && base.Error() != w.Text {
 		return &textError{text: w.Text, err: base}
 	}
 	return base

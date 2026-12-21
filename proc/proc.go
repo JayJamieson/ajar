@@ -55,7 +55,8 @@
 //     clock in the parent cannot move the child's time, and a host function
 //     cannot reach the parent's state.
 //   - Console records reach Options.Log with the child's times, and with
-//     the message and each attribute's text cut to 64 KiB.
+//     the message and each attribute's text cut to 64 KiB. An error's text,
+//     and a *sandbox.ScriptError's Message and Stack, are cut the same way.
 //   - A request, or a result, over 64 MiB fails without reaching the other
 //     side, and the sandbox stays usable. Arguments and results cross byte
 //     for byte, and a result costs the parent one copy.

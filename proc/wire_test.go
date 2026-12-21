@@ -228,3 +228,28 @@ func TestWireErrorRoundTrip(t *testing.T) {
 		t.Error("nil did not round-trip as nil")
 	}
 }
+
+// TestWireErrorCutsBigScriptErrors checks that an exception of any size
+// crosses as a *sandbox.ScriptError, cut, and that its text crosses once
+// with its fields rather than again on its own.
+func TestWireErrorCutsBigScriptErrors(t *testing.T) {
+	msg := strings.Repeat("y", 4<<20)
+	se := &sandbox.ScriptError{Name: "RangeError", Message: msg, Stack: "RangeError: " + msg + "\n    at big (main.js:1:1)"}
+	for err, texts := range map[error]int{se: 2, fmt.Errorf("outer: %w", se): 3} {
+		raw, merr := json.Marshal(encodeError(err))
+		if merr != nil {
+			t.Fatal(merr)
+		}
+		if len(raw) > texts*maxText+1024 {
+			t.Errorf("%.20s...: %d bytes on the wire, want %d cut texts", err, len(raw), texts)
+		}
+		var w *wireError
+		if err := json.Unmarshal(raw, &w); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := errors.AsType[*sandbox.ScriptError](decodeError(w, nil))
+		if !ok || got.Name != "RangeError" || !strings.HasPrefix(got.Message, "yyy") || !strings.HasSuffix(got.Message, " bytes cut]") || !strings.HasPrefix(got.Stack, "RangeError: yyy") {
+			t.Errorf("%.20s...: decoded %.40q, want a cut RangeError", err, fmt.Sprint(got))
+		}
+	}
+}
