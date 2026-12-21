@@ -274,10 +274,7 @@ func (c *child) cancel(id uint64, op string, ctx context.Context) {
 		}
 		c.armKill(id, c.opts.Grace, &killed{cause: cause, grace: c.opts.Grace})
 	}
-	b, err := marshalFrame(toChild{Op: opCancel, ID: id})
-	if err != nil {
-		panic(err) // a cancel frame is a few bytes
-	}
+	b, _ := marshalFrame(toChild{Op: opCancel, ID: id})
 	select {
 	case c.send <- b:
 	case <-c.stop:
