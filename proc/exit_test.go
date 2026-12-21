@@ -27,11 +27,40 @@ func TestOutOfMemoryLines(t *testing.T) {
 		"==1==ERROR: ThreadSanitizer: SEGV on unknown address": false,
 		"runtime/cgo: bad stack bounds: lo=0x1 hi=0x2":         false,
 		`time=2026-12-21T19:44:15.807+13:00 level=INFO msg="ERROR: ThreadSanitizer failed to allocate 0x1000 bytes (errno: 12)"`: false,
-		"\tfatal error: runtime: out of memory": false,
+		"\tfatal error: runtime: out of memory":                            false,
+		"SIGSEGV: segmentation violation in runtime.(*spanQueue).tryDrain": true,
+		"SIGSEGV: segmentation violation in main.main":                     false,
+		"SIGSEGV: segmentation violation":                                  false,
 	} {
 		if got := outOfMemory(line); got != want {
 			t.Errorf("outOfMemory(%q) = %v, want %v", line, got, want)
 		}
+	}
+}
+
+// TestStderrTapNamesTheFunctionThatTookASignal feeds the tap the start of a
+// memory death that Go 1.27's GC reports as a SIGSEGV (captured from a child
+// at a 64 MiB limit), and a SIGSEGV elsewhere.
+func TestStderrTapNamesTheFunctionThatTookASignal(t *testing.T) {
+	for in, want := range map[string]string{
+		"SIGSEGV: segmentation violation\nPC=0x43559c m=8 sigcode=1 addr=0x0\n\n" +
+			"goroutine 0 gp=0x1d684a46da40 m=8 mp=0x1d684a3ec808 [idle]:\n" +
+			"runtime.(*spanQueue).tryDrain(0x755f00000400?, 0x1d684a16def8?, 0x435ea6?)\n" +
+			"\t/go/src/runtime/mgcmark_greenteagc.go:520 +0x5c\n" +
+			"runtime.(*spanQueue).drain(0x1d6849fbd278, 0x7)\n": "SIGSEGV: segmentation violation in runtime.(*spanQueue).tryDrain",
+		"SIGSEGV: segmentation violation\nPC=0x1 m=0 sigcode=1 addr=0x0\n\n" +
+			"goroutine 1 gp=0x1 m=0 mp=0x1 [running]:\nmain.crash(...)\n": "SIGSEGV: segmentation violation in main.crash",
+	} {
+		tap := newStderrTap(nil)
+		for i := 0; i < len(in); i += 7 {
+			tap.Write([]byte(in[i:min(i+7, len(in))]))
+		}
+		if got := tap.fatalLine(); got != want {
+			t.Errorf("fatal line = %q, want %q", got, want)
+		}
+	}
+	if !outOfMemory("SIGSEGV: segmentation violation in runtime.(*spanQueue).tryDrain") {
+		t.Error("the GC's nil span queue is not a memory death")
 	}
 }
 

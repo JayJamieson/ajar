@@ -92,6 +92,12 @@ func outOfMemory(line string) bool {
 			strings.Contains(line, "out of memory")
 	case tsanError.MatchString(line):
 		return strings.Contains(line, "errno: 12") || strings.Contains(line, "error code: 12") || strings.Contains(line, "out of memory")
+	case strings.HasPrefix(line, "SIGSEGV: "):
+		// Go 1.27's GC does not check the sysAlloc in newSpanSPMC
+		// (runtime/mgcmark_greenteagc.go), so when the limit refuses that
+		// memory the GC writes through a nil ring in tryDrain. Measured once
+		// in 48 deaths at a 64 MiB limit without -race.
+		return strings.HasSuffix(line, " in runtime.(*spanQueue).tryDrain")
 	}
 	return false
 }
@@ -102,7 +108,23 @@ var tsanError = regexp.MustCompile(`^==\d+==ERROR: ThreadSanitizer`)
 // first line of a fatal error, from the Go runtime, cgo or the race
 // detector.
 func fatalLine(line string) bool {
-	return strings.HasPrefix(line, "fatal error: ") || strings.HasPrefix(line, "runtime/cgo: ") || tsanError.MatchString(line)
+	return strings.HasPrefix(line, "fatal error: ") || strings.HasPrefix(line, "runtime/cgo: ") ||
+		strings.HasPrefix(line, "SIGSEGV: ") || tsanError.MatchString(line)
+}
+
+// faultingFrame reports whether a line after a signal line is the function
+// that took the signal: the first line that is not the signal's details, a
+// goroutine header or blank. It returns the function's name without its
+// arguments.
+func faultingFrame(line string) (string, bool) {
+	if line == "" || strings.HasPrefix(line, "PC=") || strings.HasPrefix(line, "goroutine ") ||
+		strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "signal ") {
+		return "", false
+	}
+	if i := strings.LastIndexByte(line, '('); i > 0 {
+		line = line[:i]
+	}
+	return line, true
 }
 
 // maxLine is how much of each line of the child's runtime output the tap
@@ -118,7 +140,8 @@ type stderrTap struct {
 
 	mu    sync.Mutex
 	line  []byte // the start of the current line, up to maxLine bytes
-	fatal string
+	fatal string // the first fatal line; for a signal, with " in " and the function that took it
+	frame bool   // fatal is a signal line still waiting for its function
 }
 
 func newStderrTap(w io.Writer) *stderrTap {
@@ -131,14 +154,20 @@ func newStderrTap(w io.Writer) *stderrTap {
 func (t *stderrTap) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for rest := p; len(rest) > 0 && t.fatal == ""; {
+	for rest := p; len(rest) > 0 && (t.fatal == "" || t.frame); {
 		part, after, complete := bytes.Cut(rest, []byte("\n"))
 		t.line = append(t.line, part[:min(len(part), maxLine-len(t.line))]...)
 		if !complete {
 			break
 		}
-		if s := string(t.line); fatalLine(s) {
-			t.fatal = s
+		s := string(t.line)
+		switch {
+		case t.frame:
+			if fn, ok := faultingFrame(s); ok {
+				t.fatal, t.frame = t.fatal+" in "+fn, false
+			}
+		case fatalLine(s):
+			t.fatal, t.frame = s, strings.HasPrefix(s, "SIGSEGV: ")
 		}
 		t.line, rest = t.line[:0], after
 	}
