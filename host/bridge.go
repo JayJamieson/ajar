@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: MIT
+
+package host
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"math/big"
+	"reflect"
+	"strconv"
+	"time"
+)
+
+// The Go side of the JSON bridge is encoding/json/v2 with the Contracts'
+// number rules added:
+//
+//   - int64 and uint64 kinds, and *big.Int, encode as numbers while they are
+//     safe integers in JavaScript (|v| <= 2^53-1) and as decimal strings
+//     beyond that.
+//   - Every integer kind and *big.Int also decodes from a decimal string,
+//     which is how JavaScript sends a BigInt.
+//   - time.Duration, which json/v2 has no default for, crosses as its Go
+//     string form, such as "1.5s".
+//
+// The JavaScript side of the bridge is in shims.go.
+
+const maxSafe = 1<<53 - 1
+
+var (
+	bigIntType   = reflect.TypeFor[*big.Int]()
+	durationType = reflect.TypeFor[time.Duration]()
+	timeType     = reflect.TypeFor[time.Time]()
+)
+
+var (
+	// Deterministic sorts map keys, so the same value always crosses as the
+	// same JSON (the design's deterministic runs depend on it).
+	marshalOpts = json.JoinOptions(json.WithMarshalers(json.MarshalToFunc(marshalSpecial)), json.Deterministic(true))
+	decodeOpts  = json.WithUnmarshalers(json.UnmarshalFromFunc(unmarshalSpecial))
+)
+
+// marshal encodes v for JavaScript.
+func marshal(v any) ([]byte, error) { return json.Marshal(v, marshalOpts) }
+
+// unmarshal decodes JSON from JavaScript into v.
+func unmarshal(data []byte, v any) error { return json.Unmarshal(data, v, decodeOpts) }
+
+// marshalSpecial receives a pointer to every value being encoded and handles
+// the types the Contracts treat specially; it defers the rest to json/v2.
+func marshalSpecial(enc *jsontext.Encoder, p any) error {
+	v := reflect.ValueOf(p).Elem()
+	if stringified(enc) {
+		return errors.ErrUnsupported // a `json:",string"` field keeps its own encoding
+	}
+	switch {
+	case v.Type() == durationType:
+		return enc.WriteToken(jsontext.String(time.Duration(v.Int()).String()))
+	case v.Type() == bigIntType:
+		if v.IsNil() {
+			return errors.ErrUnsupported
+		}
+		b := v.Interface().(*big.Int)
+		if b.IsInt64() && safe(b.Int64()) {
+			return enc.WriteToken(jsontext.Int(b.Int64()))
+		}
+		return enc.WriteToken(jsontext.String(b.String()))
+	case v.Kind() == reflect.Int64:
+		if n := v.Int(); !safe(n) {
+			return enc.WriteToken(jsontext.String(strconv.FormatInt(n, 10)))
+		}
+	case v.Kind() == reflect.Uint64:
+		if n := v.Uint(); n > maxSafe {
+			return enc.WriteToken(jsontext.String(strconv.FormatUint(n, 10)))
+		}
+	}
+	return errors.ErrUnsupported
+}
+
+func safe(n int64) bool { return n >= -maxSafe && n <= maxSafe }
+
+func stringified(enc *jsontext.Encoder) bool {
+	on, _ := json.GetOption(enc.Options(), json.StringifyNumbers)
+	return on
+}
+
+// unmarshalSpecial receives a pointer to every value being decoded. It accepts
+// decimal strings for integers and *big.Int, and Go duration strings.
+func unmarshalSpecial(dec *jsontext.Decoder, p any) error {
+	v := reflect.ValueOf(p).Elem()
+	if dec.PeekKind() != '"' {
+		return errors.ErrUnsupported
+	}
+	if on, _ := json.GetOption(dec.Options(), json.StringifyNumbers); on {
+		return errors.ErrUnsupported
+	}
+	t := v.Type()
+	switch {
+	case t == durationType:
+		s, err := readString(dec)
+		if err != nil {
+			return err
+		}
+		d, err := time.ParseDuration(s)
+		if err != nil {
+			return fmt.Errorf("invalid duration %q", s)
+		}
+		v.SetInt(int64(d))
+		return nil
+	case t == bigIntType:
+		s, err := readString(dec)
+		if err != nil {
+			return err
+		}
+		b, ok := new(big.Int).SetString(s, 10)
+		if !ok {
+			return fmt.Errorf("invalid integer %q", s)
+		}
+		v.Set(reflect.ValueOf(b))
+		return nil
+	}
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		s, err := readString(dec)
+		if err != nil {
+			return err
+		}
+		n, err := strconv.ParseInt(s, 10, t.Bits())
+		if err != nil {
+			return fmt.Errorf("invalid %s %q", t, s)
+		}
+		v.SetInt(n)
+		return nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		s, err := readString(dec)
+		if err != nil {
+			return err
+		}
+		n, err := strconv.ParseUint(s, 10, t.Bits())
+		if err != nil {
+			return fmt.Errorf("invalid %s %q", t, s)
+		}
+		v.SetUint(n)
+		return nil
+	}
+	return errors.ErrUnsupported
+}
+
+func readString(dec *jsontext.Decoder) (string, error) {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return "", err
+	}
+	return tok.String(), nil
+}
+
+// checkType reports whether t can cross the bridge, so that a bad binding
+// fails when it is declared rather than when it is first called.
+func checkType(t reflect.Type) error { return checkTypeSeen(t, map[reflect.Type]bool{}) }
+
+func checkTypeSeen(t reflect.Type, seen map[reflect.Type]bool) error {
+	if seen[t] {
+		return nil
+	}
+	seen[t] = true
+	if t == timeType || t == bigIntType || t == durationType || custom(t) != "" {
+		return nil
+	}
+	switch t.Kind() {
+	case reflect.Bool, reflect.String, reflect.Float32, reflect.Float64, reflect.Interface,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return nil
+	case reflect.Pointer, reflect.Slice, reflect.Array:
+		return checkTypeSeen(t.Elem(), seen)
+	case reflect.Map:
+		if !mapKeyOK(t.Key()) {
+			return fmt.Errorf("map key type %s cannot cross the bridge", t.Key())
+		}
+		return checkTypeSeen(t.Elem(), seen)
+	case reflect.Struct:
+		for _, f := range structFields(t) {
+			if err := checkTypeSeen(f.typ, seen); err != nil {
+				return fmt.Errorf("field %s: %w", f.goName, err)
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("type %s cannot cross the bridge", t)
+}
+
+func mapKeyOK(k reflect.Type) bool {
+	switch k.Kind() {
+	case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	}
+	return custom(k) == "string"
+}
+
+var (
+	marshalerType     = reflect.TypeFor[json.Marshaler]()
+	marshalerToType   = reflect.TypeFor[json.MarshalerTo]()
+	textMarshalerType = reflect.TypeFor[interface{ MarshalText() ([]byte, error) }]()
+)
+
+// custom returns the TypeScript type of a type that encodes itself: "unknown"
+// for JSON marshalers, "string" for text marshalers, or "" for neither.
+func custom(t reflect.Type) string {
+	if t == timeType || t == bigIntType {
+		return ""
+	}
+	impl := func(i reflect.Type) bool { return t.Implements(i) || reflect.PointerTo(t).Implements(i) }
+	switch {
+	case impl(marshalerType), impl(marshalerToType):
+		return "unknown"
+	case impl(textMarshalerType):
+		return "string"
+	}
+	return ""
+}
