@@ -70,8 +70,12 @@ func grantCodec[T any]() (codec[T], error) {
 }
 
 // kindOf is the kind JavaScript checks for a granted element type: one of
-// the Contracts' kinds when T is exactly that, and json otherwise.
+// the Contracts' kinds when T is exactly that, json otherwise, and "" for a
+// primitive without elements (nil).
 func kindOf(t reflect.Type) string {
+	if t == nil {
+		return ""
+	}
 	if t == bridge.DurationType || t == bridge.TimeType || t == bridge.BigIntType || bridge.Custom(t) != "" {
 		return "json"
 	}
@@ -470,47 +474,47 @@ func (v *contextView) release() {
 	}
 }
 
-func (ch *Chan[T]) grantView() (string, string, string, view, error) {
+func (ch *Chan[T]) grantView() (string, reflect.Type, reflect.Type, view, error) {
 	c, err := grantCodec[T]()
-	return "chan", c.kind, "", &chanView[T]{ch: ch, c: c}, err
+	return "chan", nil, reflect.TypeFor[T](), &chanView[T]{ch: ch, c: c}, err
 }
 
-func (s *Slice[T]) grantView() (string, string, string, view, error) {
+func (s *Slice[T]) grantView() (string, reflect.Type, reflect.Type, view, error) {
 	c, err := grantCodec[T]()
-	return "slice", c.kind, "", &sliceView[T]{s: s, c: c}, err
+	return "slice", nil, reflect.TypeFor[T](), &sliceView[T]{s: s, c: c}, err
 }
 
-func (m *Map[K, V]) grantView() (string, string, string, view, error) {
+func (m *Map[K, V]) grantView() (string, reflect.Type, reflect.Type, view, error) {
 	kc, err := grantCodec[K]()
 	if err != nil {
-		return "", "", "", nil, err
+		return "", nil, nil, nil, err
 	}
 	vc, err := grantCodec[V]()
-	return "map", vc.kind, kc.kind, &mapView[K, V]{m: m, kc: kc, vc: vc}, err
+	return "map", reflect.TypeFor[K](), reflect.TypeFor[V](), &mapView[K, V]{m: m, kc: kc, vc: vc}, err
 }
 
-func (m *Mutex) grantView() (string, string, string, view, error) {
-	return "mutex", "", "", &lockView{w: &m.s, write: 1}, nil
+func (m *Mutex) grantView() (string, reflect.Type, reflect.Type, view, error) {
+	return "mutex", nil, nil, &lockView{w: &m.s, write: 1}, nil
 }
 
-func (m *RWMutex) grantView() (string, string, string, view, error) {
-	return "rwmutex", "", "", &lockView{w: &m.s, write: maxReaders}, nil
+func (m *RWMutex) grantView() (string, reflect.Type, reflect.Type, view, error) {
+	return "rwmutex", nil, nil, &lockView{w: &m.s, write: maxReaders}, nil
 }
 
-func (s *Semaphore) grantView() (string, string, string, view, error) {
-	return "semaphore", "", "", &lockView{w: &s.s}, nil
+func (s *Semaphore) grantView() (string, reflect.Type, reflect.Type, view, error) {
+	return "semaphore", nil, nil, &lockView{w: &s.s}, nil
 }
 
-func (wg *WaitGroup) grantView() (string, string, string, view, error) {
-	return "waitGroup", "", "", &waitGroupView{wg: wg}, nil
+func (wg *WaitGroup) grantView() (string, reflect.Type, reflect.Type, view, error) {
+	return "waitGroup", nil, nil, &waitGroupView{wg: wg}, nil
 }
 
-func (o *Once) grantView() (string, string, string, view, error) {
-	return "once", "", "", &onceView{o: o}, nil
+func (o *Once) grantView() (string, reflect.Type, reflect.Type, view, error) {
+	return "once", nil, nil, &onceView{o: o}, nil
 }
 
-func (c *Context) grantView() (string, string, string, view, error) {
-	return "context", "", "", &contextView{c: c}, nil
+func (c *Context) grantView() (string, reflect.Type, reflect.Type, view, error) {
+	return "context", nil, nil, &contextView{c: c}, nil
 }
 
 // parseKind checks a kind name from JavaScript.

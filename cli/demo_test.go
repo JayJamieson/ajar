@@ -194,9 +194,18 @@ func TestDemo2TypesCheckExamples(t *testing.T) {
 	if out, err := tsctest.Check(t, tsc, files); err != nil {
 		t.Fatalf("tsc rejected the examples: %v\n%s", err, out)
 	}
-	files["game/main.js"] = strings.Replace(examples["game/main.js"], `kind: "slime"`, `kind: 7`, 1)
-	if out, err := tsctest.Check(t, tsc, files); err == nil || !strings.Contains(out, "game/main.js") {
-		t.Fatalf("tsc accepted a number for spawn's kind: %v\n%s", err, out)
+	for _, c := range []struct{ file, from, what string }{
+		{"game/main.js", `kind: "slime"`, "spawn's kind"},
+		{"onsave.js", `kind: "saved"`, "inbox's event kind"},
+	} {
+		files[c.file] = strings.Replace(examples[c.file], c.from, `kind: 7`, 1)
+		if files[c.file] == examples[c.file] {
+			t.Fatalf("%s changed; update the broken copy", c.file)
+		}
+		if out, err := tsctest.Check(t, tsc, files); err == nil || !strings.Contains(out, c.file) {
+			t.Fatalf("tsc accepted a number for %s: %v\n%s", c.what, err, out)
+		}
+		files[c.file] = examples[c.file]
 	}
 }
 

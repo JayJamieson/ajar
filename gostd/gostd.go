@@ -221,11 +221,11 @@ func (st *state) grant(ctx context.Context, api ekuma.Value, grants map[string]a
 		if !ok || reflect.ValueOf(grants[name]).IsNil() {
 			return nil, fmt.Errorf("grant %q: %T is not a gostd primitive", name, grants[name])
 		}
-		typ, kind, keyKind, v, err := g.grantView()
+		typ, key, elem, v, err := g.grantView()
 		if err != nil {
 			return nil, fmt.Errorf("grant %q: %w", name, err)
 		}
-		obj, err := wrap.Invoke(ctx, typ, kind, keyKind)
+		obj, err := wrap.Invoke(ctx, typ, kindOf(elem), kindOf(key))
 		if err != nil {
 			return nil, err
 		}
@@ -236,11 +236,11 @@ func (st *state) grant(ctx context.Context, api ekuma.Value, grants map[string]a
 }
 
 // grantable is a Go primitive that can be granted to a sandbox. grantView
-// returns the shim's type name, the element and key kinds that JavaScript
-// checks, and a fresh view, or an error if an element type cannot cross the
-// bridge.
+// returns the shim's type name, the Go key and element types (nil for a
+// primitive without them), and a fresh view, or an error if an element type
+// cannot cross the bridge.
 type grantable interface {
-	grantView() (typ, kind, keyKind string, v view, err error)
+	grantView() (typ string, key, elem reflect.Type, v view, err error)
 }
 
 // attach makes obj a handle for v. acct is nil for a granted primitive.
