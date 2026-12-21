@@ -31,12 +31,6 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// moreRoles are more roleEnv parts, run by TestMain.
-var moreRoles = map[string]func() int{
-	"graceful": graceful,
-	"replaced": replaced,
-}
-
 // init adds natives to every sandbox the tests make, in-process and in a
 // child. They stand in for Go code a consumer installs:
 //

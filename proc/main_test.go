@@ -46,10 +46,12 @@ func TestMain(m *testing.M) {
 	case "hanger":
 		proc.Main(build)
 		os.Exit(hanger())
-	}
-	if role := moreRoles[os.Getenv(roleEnv)]; role != nil {
+	case "graceful":
 		proc.Main(build)
-		os.Exit(role())
+		os.Exit(graceful())
+	case "replaced":
+		proc.Main(build)
+		os.Exit(replaced())
 	}
 	// In a child this serves the sandbox and exits. Here it returns.
 	proc.Main(build)
