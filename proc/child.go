@@ -54,6 +54,10 @@ func serveChild(build Builder) int {
 	// rather than ignoring them, leaves the defaults to processes the
 	// child starts.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	// Processes the child starts must not inherit the pipes: one that holds
+	// the reply pipe hides the child's death from the parent.
+	syscall.CloseOnExec(3)
+	syscall.CloseOnExec(4)
 	in, out := os.NewFile(3, "proc requests"), os.NewFile(4, "proc replies")
 	var ini toChild
 	if err := readFrame(in, &ini); err != nil || ini.Op != opInit {

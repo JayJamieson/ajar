@@ -39,6 +39,8 @@ type child struct {
 	closing   chan struct{} // closed by Close
 	closeOnce sync.Once
 	closeKill *time.Timer
+	replied   chan struct{} // closed when the reader has stopped reading replies
+	exited    chan struct{} // closed when the process has been reaped
 	dead      chan struct{} // closed once the process is reaped and every request has its answer
 
 	poison atomic.Pointer[poisoned] // set once: a poisoned reply, or the child's death
@@ -99,6 +101,8 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 		stop:    make(chan struct{}),
 		ready:   make(chan fromChild, 1),
 		closing: make(chan struct{}),
+		replied: make(chan struct{}),
+		exited:  make(chan struct{}),
 		dead:    make(chan struct{}),
 		pending: map[uint64]*waiting{},
 	}
@@ -120,7 +124,8 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 		return nil, fmt.Errorf("proc: starting %s: %w", opts.Path, err)
 	}
 	go c.write(reqW)
-	go c.read(repR)
+	go c.read(reqW, repR)
+	go c.wait(repR)
 
 	select {
 	case c.send <- init:
@@ -344,20 +349,41 @@ func (c *child) write(w *os.File) {
 }
 
 // read is the reader goroutine. It serves the child's frames until the
-// child closes its end, kills a child that breaks the protocol, reaps the
-// process, and answers whatever is still pending.
-func (c *child) read(r *os.File) {
+// reply pipe ends, kills a child that breaks the protocol, waits for the
+// process to be reaped, and answers whatever is still pending.
+func (c *child) read(w, r *os.File) {
 	defer close(c.dead)
 	if err := c.serveReplies(r); err != nil {
 		c.kill(0, &protocolError{err: err})
 	}
-	r.Close()
+	close(c.replied)
 	// The child has closed its replies: it is exiting, or about to be
 	// killed. Give it Grace to finish.
 	t := time.AfterFunc(c.opts.Grace, func() { c.cmd.Process.Kill() })
-	c.cmd.Wait()
+	<-c.exited
 	t.Stop()
+	r.Close()
+	// A process the child started may hold the request pipe and never read
+	// it, so a write to it can block for good.
+	w.Close()
 	c.finish()
+}
+
+// wait reaps the process. End of file on the reply pipe is not enough to
+// tell that the child is gone, because a process the child started may
+// hold the pipe open. Once the child has exited, the frames it wrote have
+// Grace to be read, as exec.Cmd.WaitDelay gives stdout and stderr, and then
+// the reply pipe is closed under the reader.
+func (c *child) wait(r *os.File) {
+	c.cmd.Wait()
+	close(c.exited)
+	t := time.NewTimer(c.opts.Grace)
+	defer t.Stop()
+	select {
+	case <-c.replied:
+	case <-t.C:
+		r.Close()
+	}
 }
 
 // serveReplies reads frames until end of file, which it returns as nil, or a

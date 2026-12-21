@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -355,5 +356,43 @@ func TestOptionsRefused(t *testing.T) {
 			sb.Close()
 			t.Errorf("New(%+v) succeeded", opts)
 		}
+	}
+}
+
+// A child that exits while a process it started holds the pipes is noticed
+// without end of file on the reply pipe, and the parent's write of Params
+// larger than a pipe's buffer, which the helper never reads, does not block
+// for good.
+func TestChildWhoseHelperHoldsThePipes(t *testing.T) {
+	var out syncBuffer
+	// The helper outlives the leak check.
+	t.Cleanup(func() {
+		if pid, err := strconv.Atoi(strings.TrimSpace(out.String())); err == nil {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	leakcheck.Check(t)
+	prog := filepath.Join(t.TempDir(), "forks")
+	if err := os.WriteFile(prog, []byte("#!/bin/sh\nsleep 30 &\necho $!\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() {
+		params := json.RawMessage(`"` + strings.Repeat("x", 1<<20) + `"`)
+		sb, err := proc.New(context.Background(), proc.Options{Path: prog, Params: params, Grace: 200 * time.Millisecond, Stderr: &out})
+		if err == nil {
+			sb.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Logf("New after %v: %v", time.Since(start), err)
+		if !errors.Is(err, proc.ErrExited) || !strings.Contains(err.Error(), "exit status 3") {
+			t.Fatalf("err = %v, want ErrExited with exit status 3", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("New has not returned 5s after the child exited, with Grace 200ms; helper %s holds the reply pipe", strings.TrimSpace(out.String()))
 	}
 }
