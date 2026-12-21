@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -62,46 +63,56 @@ func (e *protocolError) Error() string {
 
 func (e *protocolError) Unwrap() error { return e.err }
 
-// outOfMemory reports whether a child's fatal line is the Go runtime, or the
-// race detector's runtime, failing to get memory. Under RLIMIT_DATA it was
-// measured as "fatal error: runtime: out of memory", "fatal error: runtime:
-// cannot allocate memory" and "fatal error: out of memory allocating heap
-// arena metadata" in normal builds, and "==PID==ERROR: ThreadSanitizer
-// failed to allocate 0x… bytes at address … (errno: 12)" with exit status 66
-// in race builds. Every memory throw in the Go runtime says "out of memory"
-// or "cannot allocate memory", except "too many address space collisions for
-// -race mode".
+// outOfMemory reports whether a child's fatal line is the Go runtime, the
+// race detector's runtime, or cgo failing to get memory. Under RLIMIT_DATA
+// it was measured as "fatal error: runtime: out of memory", "fatal error:
+// runtime: cannot allocate memory" and "fatal error: out of memory
+// allocating heap arena metadata" in normal builds, and "==PID==ERROR:
+// ThreadSanitizer failed to allocate 0x… bytes at address … (errno: 12)"
+// with exit status 66, or "runtime/cgo: pthread_create failed: Resource
+// temporarily unavailable" with exit status 2, in race builds. Every memory
+// throw in the Go runtime says "out of memory" or "cannot allocate memory",
+// except "too many address space collisions for -race mode". A
+// pthread_create failure can also be a limit on threads; the parent counts
+// it only for a child with a memory limit.
 func outOfMemory(line string) bool {
-	if strings.HasPrefix(line, "fatal error:") {
+	switch {
+	case strings.HasPrefix(line, "fatal error: "):
 		return strings.Contains(line, "out of memory") ||
 			strings.Contains(line, "cannot allocate memory") ||
 			strings.Contains(line, "address space collisions")
+	case strings.HasPrefix(line, "runtime/cgo: "):
+		return strings.HasPrefix(line, "runtime/cgo: pthread_create failed") ||
+			strings.Contains(line, "out of memory")
+	case tsanError.MatchString(line):
+		return strings.Contains(line, "errno: 12") || strings.Contains(line, "error code: 12") || strings.Contains(line, "out of memory")
 	}
-	return strings.Contains(line, "ThreadSanitizer") &&
-		(strings.Contains(line, "errno: 12") || strings.Contains(line, "error code: 12") || strings.Contains(line, "out of memory"))
+	return false
 }
 
-// fatalLine reports whether a line of the child's stderr is the first line
-// of a fatal runtime error, from the Go runtime or the race detector.
+var tsanError = regexp.MustCompile(`^==\d+==ERROR: ThreadSanitizer`)
+
+// fatalLine reports whether a line of the child's runtime output is the
+// first line of a fatal error, from the Go runtime, cgo or the race
+// detector.
 func fatalLine(line string) bool {
-	return strings.HasPrefix(line, "fatal error:") || strings.Contains(line, "ERROR: ThreadSanitizer")
+	return strings.HasPrefix(line, "fatal error: ") || strings.HasPrefix(line, "runtime/cgo: ") || tsanError.MatchString(line)
 }
 
-// tapScan is how much of the child's stderr the tap scans for a fatal line.
-// A fatal error is the last thing a process prints, but the program may
-// have printed a lot before it.
-const tapScan = 1 << 20
+// maxLine is how much of each line of the child's runtime output the tap
+// keeps to classify it. The patterns match at the start of a line.
+const maxLine = 4096
 
-// stderrTap forwards the child's stderr and keeps its first fatal line. Its
-// stdout method gives the child's stdout a writer that shares the lock, so
-// the consumer's Options.Stderr is never written from two goroutines.
+// stderrTap forwards the child's standard error, which is the runtime's
+// alone (see isolate), and keeps its first fatal line. Its stdout method
+// gives the program's output a writer that shares the lock, so the
+// consumer's Options.Stderr is never written from two goroutines.
 type stderrTap struct {
 	w io.Writer
 
-	mu      sync.Mutex
-	scanned int
-	partial []byte // the current line, until its newline
-	fatal   string
+	mu    sync.Mutex
+	line  []byte // the start of the current line, up to maxLine bytes
+	fatal string
 }
 
 func newStderrTap(w io.Writer) *stderrTap {
@@ -114,23 +125,16 @@ func newStderrTap(w io.Writer) *stderrTap {
 func (t *stderrTap) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.fatal == "" && t.scanned < tapScan {
-		t.scanned += len(p)
-		rest := p
-		for len(rest) > 0 && t.fatal == "" {
-			line, after, complete := bytes.Cut(rest, []byte("\n"))
-			t.partial = append(t.partial, line...)
-			if !complete {
-				break
-			}
-			if s := string(t.partial); fatalLine(s) {
-				t.fatal = s
-			}
-			t.partial, rest = t.partial[:0], after
+	for rest := p; len(rest) > 0 && t.fatal == ""; {
+		part, after, complete := bytes.Cut(rest, []byte("\n"))
+		t.line = append(t.line, part[:min(len(part), maxLine-len(t.line))]...)
+		if !complete {
+			break
 		}
-		if len(t.partial) > 4096 {
-			t.partial = t.partial[:0] // an overlong line is not a fatal line
+		if s := string(t.line); fatalLine(s) {
+			t.fatal = s
 		}
+		t.line, rest = t.line[:0], after
 	}
 	return t.w.Write(p)
 }
@@ -140,8 +144,8 @@ func (t *stderrTap) Write(p []byte) (int, error) {
 func (t *stderrTap) fatalLine() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.fatal == "" && fatalLine(string(t.partial)) {
-		return string(t.partial)
+	if t.fatal == "" && fatalLine(string(t.line)) {
+		return string(t.line)
 	}
 	return t.fatal
 }

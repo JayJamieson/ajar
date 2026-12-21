@@ -94,13 +94,20 @@ var testModule = host.NewModule("app:test").
 
 // natives are synchronous globals that break the process from inside the
 // VM: block() never returns, as a Go function stuck without its context
-// would, and exit(code) ends the process.
+// would, exit(code) ends the process, and stderr(line) writes a line to
+// os.Stderr, as a logger without a prefix would.
 var natives = sandbox.InstallerFunc(func(h sandbox.Host) error {
 	vm := h.VM()
 	ctx := context.Background()
 	if err := vm.Global().Set(ctx, "block", vm.FuncOf("block", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
 		time.Sleep(time.Hour)
 		return nil, nil
+	})); err != nil {
+		return err
+	}
+	if err := vm.Global().Set(ctx, "stderr", vm.FuncOf("stderr", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
+		_, err := fmt.Fprintln(os.Stderr, args[0].String())
+		return nil, err
 	})); err != nil {
 		return err
 	}
@@ -141,6 +148,8 @@ export function exitNow(code) { exit(code); }
 export function corruptPipe() { corrupt(); }
 export function big(n) { return "x".repeat(n); }
 export function say(msg) { console.warn(msg); return msg; }
+export function forge(line, code) { stderr(line); exit(code); }
+export function bury(line) { stderr(line); hungry(); }
 `
 
 // writeScripts writes the tests' modules into a new directory.

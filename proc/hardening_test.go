@@ -485,3 +485,29 @@ func TestLongLogTextIsCut(t *testing.T) {
 		}
 	}
 }
+
+// A script that reaches os.Stderr cannot write the line that decides
+// whether its child died of memory: it can neither make another death look
+// like memory, nor hide a memory death behind an earlier fatal line.
+func TestScriptCannotForgeTheMemoryClassification(t *testing.T) {
+	dir := writeScripts(t)
+	for _, tc := range []struct {
+		fn     string
+		args   []any
+		memory bool
+	}{
+		{"forge", []any{"fatal error: runtime: out of memory", 3}, false},
+		{"bury", []any{"fatal error: concurrent map writes"}, true},
+	} {
+		t.Run(tc.fn, func(t *testing.T) {
+			leakcheck.Check(t)
+			sb := newChild(t, params{Dir: dir}, proc.Options{MemoryLimit: 256 << 20})
+			sbtest.Load(t, sb, "main.js")
+			_, err := sb.Call(sbtest.Context(t), tc.fn, sbtest.Args(t, tc.args...)...)
+			t.Logf("%v", err)
+			if !errors.Is(err, proc.ErrExited) || errors.Is(err, proc.ErrMemoryLimit) != tc.memory {
+				t.Errorf("err = %v; want ErrExited, and ErrMemoryLimit %v", err, tc.memory)
+			}
+		})
+	}
+}

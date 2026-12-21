@@ -106,8 +106,12 @@ type Options struct {
 	Grace time.Duration
 	// Log receives the child's console records. Nil means slog.Default().
 	Log *slog.Logger
-	// Stderr receives the child's standard output and error. Nil discards
-	// them; the first fatal error line is kept for the errors either way.
+	// Stderr receives the child's standard output and standard error. Nil
+	// discards them. In the child, Main points os.Stderr and the log
+	// package at a copy of standard output, and leaves fd 2 to the Go
+	// runtime, the race detector and cgo, whose first fatal error line is
+	// kept for the errors either way. Go code that writes to fd 2 itself,
+	// or kept os.Stderr from before Main, can make that line wrong.
 	Stderr io.Writer
 	// Path is the program to start. It must call Main. Empty means this
 	// program's own binary: on Linux the one the process was started from,
