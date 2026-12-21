@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// Package source supplies module code to a sandbox. M0 provides only Dir.
+// Package source supplies module code to a sandbox: from a directory, from
+// any fs.FS (embed.FS, zip.Reader), or from S3.
 package source
 
 import (
@@ -44,6 +45,30 @@ func (d dirSource) Open(ctx context.Context, name string) ([]byte, string, error
 	if err != nil {
 		return nil, "", fmt.Errorf("source: read %s: %w", name, err)
 	}
+	return code, hash(code), nil
+}
+
+func hash(code []byte) string {
 	sum := sha256.Sum256(code)
-	return code, hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
+}
+
+// FS returns a Source reading files from fsys, such as an embed.FS or a
+// *zip.Reader. The version is the SHA-256 of the file's contents.
+func FS(fsys fs.FS) Source { return fsSource{fsys} }
+
+type fsSource struct{ fsys fs.FS }
+
+func (s fsSource) Open(ctx context.Context, name string) ([]byte, string, error) {
+	if !fs.ValidPath(name) {
+		return nil, "", &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	code, err := fs.ReadFile(s.fsys, name)
+	if err != nil {
+		return nil, "", err
+	}
+	return code, hash(code), nil
 }
