@@ -576,3 +576,40 @@ func TestParamsCountAgainstTheMemoryLimit(t *testing.T) {
 		t.Errorf("New with 60 MiB of Params and a 48 MiB limit: err = %.200v, want ErrMemoryLimit", err)
 	}
 }
+
+// hanger asks for a child whose Builder never returns, and waits to be
+// killed.
+func hanger() int {
+	raw, _ := json.Marshal(params{Hang: os.Getenv("PROC_TEST_PIDFILE")})
+	proc.New(context.Background(), proc.Options{Params: raw, Grace: 200 * time.Millisecond, Stderr: os.Stderr})
+	return 1
+}
+
+// A child whose Builder hangs still ends when its parent dies.
+func TestParentDeathEndsAHangingBuilder(t *testing.T) {
+	leakcheck.Check(t)
+	pidfile := filepath.Join(t.TempDir(), "child")
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), roleEnv+"=hanger", "PROC_TEST_PIDFILE="+pidfile)
+	var stderr syncBuffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	defer cmd.Process.Kill()
+	var pid int
+	for start := time.Now(); pid == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Since(start) > 10*time.Second {
+			t.Fatalf("the Builder did not start\n%s", &stderr)
+		}
+		b, _ := os.ReadFile(pidfile)
+		pid, _ = strconv.Atoi(string(b))
+	}
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	killed := time.Now()
+	cmd.Process.Kill()
+	cmd.Wait()
+	waitGone(t, pid, 5*time.Second)
+	t.Logf("child %d gone %v after its parent was killed", pid, time.Since(killed))
+}

@@ -42,6 +42,9 @@ func TestMain(m *testing.M) {
 	case "orphaner":
 		proc.Main(build)
 		os.Exit(orphaner())
+	case "hanger":
+		proc.Main(build)
+		os.Exit(hanger())
 	}
 	if role := reviewRoles[os.Getenv(roleEnv)]; role != nil {
 		proc.Main(build)
@@ -64,6 +67,7 @@ type params struct {
 	Exit     int           `json:",omitempty"` // the Builder exits with this status
 	Fail     string        `json:",omitempty"` // the Builder fails with this text, wrapping fs.ErrNotExist
 	Corrupt  bool          `json:",omitempty"` // install corrupt(), which writes a bad frame header to the reply pipe
+	Hang     string        `json:",omitempty"` // the Builder writes its process id to this file and never returns
 }
 
 func build(raw json.RawMessage) (sandbox.Config, error) {
@@ -73,6 +77,10 @@ func build(raw json.RawMessage) (sandbox.Config, error) {
 	}
 	if p.Exit != 0 {
 		os.Exit(p.Exit)
+	}
+	if p.Hang != "" {
+		os.WriteFile(p.Hang, []byte(strconv.Itoa(os.Getpid())), 0o644)
+		time.Sleep(time.Hour)
 	}
 	if p.Fail != "" {
 		return sandbox.Config{}, fmt.Errorf("%s: %w", p.Fail, fs.ErrNotExist)

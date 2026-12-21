@@ -72,6 +72,15 @@ func serveChild(build Builder) int {
 	if err != nil {
 		return 2
 	}
+	// From here the parent may close the request pipe, or die, at any time,
+	// even while the Builder runs. Nothing must keep this process alive
+	// past Grace after that, even a Builder or a VM stuck in Go code.
+	eof := make(chan struct{})
+	go func() {
+		s.read(in)
+		time.AfterFunc(grace, func() { os.Exit(1) })
+		close(eof)
+	}()
 	cfg, err := callBuilder(build, params)
 	if err == nil {
 		if cfg.Name == "" {
@@ -97,11 +106,7 @@ func serveChild(build Builder) int {
 		defer close(dispatched)
 		s.dispatch()
 	}()
-	s.read(in)
-
-	// End of file: the parent closed the sandbox, or died. Nothing must keep
-	// this process alive past Grace, even a VM stuck in Go code.
-	time.AfterFunc(grace, func() { os.Exit(1) })
+	<-eof
 	s.mu.Lock()
 	s.closing = true
 	queued := s.queue
