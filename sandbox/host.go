@@ -46,6 +46,10 @@ type Host interface {
 	SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int
 	// ClearTimer cancels a timer. An unknown or finished id is ignored.
 	ClearTimer(id int)
+	// NextTimer returns when the earliest pending timer is due, or false if
+	// no timer is pending. A test clock uses it to move time from one due
+	// timer to the next.
+	NextTimer() (time.Time, bool)
 	// DefineModule makes m, a module of VM(), importable under the bare
 	// specifier name, such as "app:geo". Defining a name twice is an error.
 	DefineModule(name string, m *ekuma.Module) error
@@ -75,6 +79,12 @@ func (h host) Clock() clock.Clock { return h.s.cfg.Clock }
 func (h host) Rand() io.Reader    { return h.s.cfg.Rand }
 func (h host) Log() *slog.Logger  { return h.s.log }
 func (h host) ClearTimer(id int)  { h.s.clearTimer(id) }
+func (h host) NextTimer() (time.Time, bool) {
+	if len(h.s.timers) == 0 {
+		return time.Time{}, false
+	}
+	return h.s.timers[0].due, true
+}
 func (h host) SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int {
 	return h.s.addTimer(fn, delay, repeat)
 }

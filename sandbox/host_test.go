@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
@@ -225,4 +226,36 @@ func TestHostCleanup(t *testing.T) {
 			t.Fatalf("New err = %v, cleanup ran = %v; want an error and the cleanup run", err, ran)
 		}
 	})
+}
+
+func TestHostNextTimer(t *testing.T) {
+	leakcheck.Check(t)
+	start := time.Unix(1000, 0)
+	var got []string
+	probe := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		next := func() {
+			if due, ok := h.NextTimer(); ok {
+				got = append(got, due.Sub(start).String())
+			} else {
+				got = append(got, "none")
+			}
+		}
+		next()
+		noop := vm.FuncOf("noop", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) { return nil, nil })
+		late := h.SetTimer(noop, 5*time.Second, false)
+		next()
+		early := h.SetTimer(noop, 2*time.Second, true)
+		next()
+		h.ClearTimer(early)
+		next()
+		h.ClearTimer(late)
+		next()
+		return nil
+	})
+	sb := newSandbox(t, sandbox.Config{Clock: clock.NewFake(start), Globals: []sandbox.Installer{probe}})
+	sb.Close()
+	if want := "none,5s,2s,5s,none"; strings.Join(got, ",") != want {
+		t.Fatalf("NextTimer reported %v, want %s", got, want)
+	}
 }
