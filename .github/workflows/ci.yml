@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # The tsc checks fetch the pinned TypeScript through npx. In CI a
+      # missing tsc fails the tests instead of skipping them.
+      AJAR_REQUIRE_TSC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: go build ./... && go vet ./...
+      - run: go test -race -p 2 ./...

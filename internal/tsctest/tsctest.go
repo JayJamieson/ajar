@@ -21,16 +21,22 @@ const Version = "7.1.2"
 
 // Find returns the command that runs tsc: $AJAR_TSC if set, else npx
 // fetching TypeScript. Without Node, or when npx cannot fetch TypeScript, it
-// skips the test; a set but broken $AJAR_TSC fails it.
+// skips the test, unless $AJAR_REQUIRE_TSC is set, as CI sets it, in which
+// case it fails. A set but broken $AJAR_TSC always fails.
 func Find(t *testing.T) []string {
 	t.Helper()
+	skip := t.Skip
+	skipf := t.Skipf
+	if os.Getenv("AJAR_REQUIRE_TSC") != "" {
+		skip, skipf = t.Fatal, t.Fatalf
+	}
 	var cmd []string
 	if p := os.Getenv("AJAR_TSC"); p != "" {
 		cmd = []string{p}
 	} else {
 		npx, err := exec.LookPath("npx")
 		if err != nil {
-			t.Skip("type-checking needs tsc: npx is not on PATH and AJAR_TSC is not set")
+			skip("type-checking needs tsc: npx is not on PATH and AJAR_TSC is not set")
 		}
 		cmd = []string{npx, "--yes", "--package=typescript@" + Version, "--", "tsc"}
 	}
@@ -41,7 +47,7 @@ func Find(t *testing.T) []string {
 	case err != nil && os.Getenv("AJAR_TSC") != "":
 		t.Fatalf("AJAR_TSC=%s cannot run: %v\n%s", cmd[0], err, out)
 	case err != nil:
-		t.Skipf("tsc cannot run through npx (offline?): %v\n%s", err, out)
+		skipf("tsc cannot run through npx (offline?): %v\n%s", err, out)
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	t.Logf("using %s", strings.TrimSpace(lines[len(lines)-1]))
