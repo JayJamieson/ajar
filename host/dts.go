@@ -266,8 +266,11 @@ func sanitize(name string) string {
 	return s
 }
 
+// plainName matches a property name TypeScript accepts unquoted.
+var plainName = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+
 func memberName(name string) string {
-	if identifier.MatchString(name) {
+	if plainName.MatchString(name) {
 		return name
 	}
 	return strconv.Quote(name)

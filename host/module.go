@@ -28,7 +28,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 
 	"github.com/JayJamieson/ajar/internal/bridge"
 	"github.com/JayJamieson/ajar/limits"
@@ -127,28 +126,14 @@ func (m *Module) Const(name string, v any) *Module {
 	return m
 }
 
-var identifier = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
-
 func (m *Module) add(name string) {
-	if !identifier.MatchString(name) || reserved[name] {
+	if !bridge.IsIdentifier(name) {
 		panic(fmt.Sprintf("host: export name %q is not a JavaScript identifier", name))
 	}
 	if m.names[name] {
 		panic(fmt.Sprintf("host: export %q is defined twice in %s", name, m.name))
 	}
 	m.names[name] = true
-}
-
-var reserved = map[string]bool{}
-
-func init() {
-	for _, w := range []string{"await", "break", "case", "catch", "class", "const", "continue", "debugger",
-		"default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function",
-		"if", "implements", "import", "in", "instanceof", "interface", "let", "new", "null", "package",
-		"private", "protected", "public", "return", "static", "super", "switch", "this", "throw", "true",
-		"try", "typeof", "var", "void", "while", "with", "yield"} {
-		reserved[w] = true
-	}
 }
 
 // LibName is the library module that exports HostError.
