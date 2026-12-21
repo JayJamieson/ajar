@@ -199,6 +199,7 @@ type sandbox struct {
 	rejections  []rejection
 	running     bool  // Run is active
 	runErr      error // first uncaught error while Run is active
+	cleanups    []func()
 }
 
 func (s *sandbox) Poisoned() bool { return s.poisonErr.Load() != nil }

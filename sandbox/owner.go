@@ -80,6 +80,7 @@ func (s *sandbox) handle(r *request) {
 
 // release drops everything the VM holds once the owner goroutine is done.
 func (s *sandbox) release() {
+	s.runCleanups()
 	s.vm = nil
 	s.jsonParse, s.jsonStr, s.entry = ekuma.Value{}, ekuma.Value{}, ekuma.Value{}
 	clear(s.modules)
@@ -122,8 +123,25 @@ func (s *sandbox) poison(cause error) error {
 		// poisoned sandbox that is never closed holds nothing.
 		s.timers = nil
 		clear(s.timerByID)
+		s.runCleanups()
 	}
 	return s.poisonErr.Load()
+}
+
+// runCleanups runs the Host.Cleanup functions, newest first, once.
+func (s *sandbox) runCleanups() {
+	fs := s.cleanups
+	s.cleanups = nil
+	for i := len(fs) - 1; i >= 0; i-- {
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					s.log.Error("panic in a sandbox cleanup", "panic", fmt.Sprint(p))
+				}
+			}()
+			fs[i]()
+		}()
+	}
 }
 
 // callContext derives the context of a Load or Call: ctx, ended by Close or

@@ -58,6 +58,13 @@ type Host interface {
 	// promptly. A pending Go operation keeps Run going and a waiting Call from
 	// reporting ErrStalled.
 	Go(work func(ctx context.Context) (any, error)) ekuma.Value
+	// Cleanup registers f to run once, on the owner goroutine, when the
+	// sandbox is closed or poisoned: after Go work's contexts have ended and
+	// before Close, or the call that poisoned the sandbox, returns. Cleanups
+	// run newest first. f must not use the VM, which may be unusable, and
+	// must not block on anything that needs the sandbox. A panic in f is
+	// logged and does not stop the other cleanups.
+	Cleanup(f func())
 }
 
 // host implements Host for one sandbox.
@@ -76,3 +83,4 @@ func (h host) Module(name string) *ekuma.Module                { return h.s.host
 func (h host) Go(work func(ctx context.Context) (any, error)) ekuma.Value {
 	return h.s.goAsync(work)
 }
+func (h host) Cleanup(f func()) { h.s.cleanups = append(h.s.cleanups, f) }

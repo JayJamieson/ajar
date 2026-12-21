@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JayJamieson/ajar/internal/leakcheck"
+	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
@@ -135,4 +136,93 @@ func TestHostGoPanicPoisons(t *testing.T) {
 	if !errors.Is(err, sandbox.ErrPoisoned) || !strings.Contains(err.Error(), "worker bug") {
 		t.Fatalf("err = %v, want ErrPoisoned mentioning the panic", err)
 	}
+}
+
+// cleanupRecorder installs cleanups that append to *got, and a host function
+// started() that reports whether the Host.Go context has ended.
+func cleanupRecorder(got *[]string, goEnded *bool) sandbox.Installer {
+	return sandbox.InstallerFunc(func(h sandbox.Host) error {
+		h.Cleanup(func() { *got = append(*got, "first") })
+		h.Cleanup(func() { *got = append(*got, "second") })
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "watch", vm.FuncOf("watch", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			var goCtx context.Context
+			ready := make(chan struct{})
+			h.Go(func(ctx context.Context) (any, error) {
+				goCtx = ctx
+				close(ready)
+				<-ctx.Done()
+				return nil, nil
+			})
+			<-ready
+			h.Cleanup(func() { *got = append(*got, "watch"); *goEnded = goCtx.Err() != nil })
+			return nil, nil
+		}))
+	})
+}
+
+func TestHostCleanup(t *testing.T) {
+	leakcheck.Check(t)
+	dir := writeDir(t, map[string]string{"main.js": `
+		export function watch_() { watch(); }
+		export function spin() { for (;;) {} }
+	`})
+
+	t.Run("close", func(t *testing.T) {
+		var got []string
+		var goEnded bool
+		sb, err := sandbox.New(sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{cleanupRecorder(&got, &goEnded)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "watch_")
+		if len(got) != 0 {
+			t.Fatalf("cleanups ran before Close: %v", got)
+		}
+		sb.Close()
+		if want := "watch,second,first"; strings.Join(got, ",") != want {
+			t.Fatalf("after Close, cleanups ran as %v, want %s", got, want)
+		}
+		if !goEnded {
+			t.Fatal("a cleanup ran while Host.Go work's context was still live")
+		}
+		sb.Close()
+		if len(got) != 3 {
+			t.Fatalf("a second Close ran cleanups again: %v", got)
+		}
+	})
+
+	t.Run("poison", func(t *testing.T) {
+		var got []string
+		var goEnded bool
+		sb := newSandbox(t, sandbox.Config{
+			Source:  source.Dir(dir),
+			Globals: []sandbox.Installer{cleanupRecorder(&got, &goEnded)},
+			Limits:  limits.Call{Deadline: 50 * time.Millisecond},
+		})
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "watch_")
+		if _, err := sb.Call(testContext(t), "spin"); !errors.Is(err, sandbox.ErrDeadline) {
+			t.Fatalf("spin(): err = %v, want ErrDeadline", err)
+		}
+		if len(got) != 3 || !goEnded {
+			t.Fatalf("when the poisoning Call returned, cleanups = %v and Go context ended = %v", got, goEnded)
+		}
+		sb.Close()
+		if len(got) != 3 {
+			t.Fatalf("Close after poisoning ran cleanups again: %v", got)
+		}
+	})
+
+	t.Run("failed New", func(t *testing.T) {
+		var ran bool
+		_, err := sandbox.New(sandbox.Config{Globals: []sandbox.Installer{
+			sandbox.InstallerFunc(func(h sandbox.Host) error { h.Cleanup(func() { ran = true }); return nil }),
+			sandbox.InstallerFunc(func(sandbox.Host) error { return errors.New("install failed") }),
+		}})
+		if err == nil || !ran {
+			t.Fatalf("New err = %v, cleanup ran = %v; want an error and the cleanup run", err, ran)
+		}
+	})
 }
