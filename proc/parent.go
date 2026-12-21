@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"os/exec"
 	"sync"
@@ -375,7 +376,7 @@ func (c *child) serveReplies(r io.Reader) error {
 			c.isReady, c.deadline = true, f.Deadline
 			c.ready <- f
 		case f.Op == opStart && c.deadline > 0:
-			c.armKill(f.ID, c.deadline+c.opts.Grace, &killed{cause: sandbox.ErrDeadline, grace: c.opts.Grace})
+			c.armKill(f.ID, saturatingAdd(c.deadline, c.opts.Grace), &killed{cause: sandbox.ErrDeadline, grace: c.opts.Grace})
 		case f.Op == opDone:
 			if err := c.answer(f); err != nil {
 				return err
@@ -477,6 +478,15 @@ func (c *child) finish() {
 		stopTimers(w)
 		w.reply <- answer{err: final}
 	}
+}
+
+// saturatingAdd adds two positive durations, so that a Limits.Deadline such
+// as math.MaxInt64 means a kill that never comes, not one that is due now.
+func saturatingAdd(a, b time.Duration) time.Duration {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 func stopTimers(w *waiting) {
