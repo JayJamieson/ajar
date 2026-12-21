@@ -1,0 +1,251 @@
+# M5 report: hardening
+
+M5 adds two things. `proc` runs a sandbox in a child process with a hard memory ceiling. Record and replay in `sandbox` records a run and repeats it exactly. Ekuma stays stock, so the patches the design lists are a proposal in `docs/EKUMA-PATCHES.md`, and none is applied. A separate reviewer tried to break each piece. Every finding was fixed against its reviewer's failing test.
+
+Measurements are on linux/amd64, go1.27.5, 2 cores, Ekuma v0.6.0 at f1a8b4b.
+
+## Demo criteria
+
+Both pass under `-race`. `proc` tests ran inside `systemd-run --user --scope -p MemoryMax=4G`.
+
+**1. A memory-hungry script is killed without affecting other sandboxes** (`proc/demo_test.go`, `TestDemoHungryChildIsKilled`). A child with a 256 MiB limit runs `for (;;) a.push(new Array(1e6).fill(1))`. A second child and an in-process sandbox serve calls in a loop the whole time.
+
+Normal build:
+```
+hungry: sandbox: poisoned: proc: memory limit exceeded: child process exit status 2: fatal error: runtime: out of memory, after 298.501945ms
+meanwhile the other child served 3185 calls (764 after the kill) and the in-process sandbox 28115 (6341 after); 0 and 0 failed; the parent's heap grew by 124 KiB
+--- PASS: TestDemoHungryChildIsKilled (0.45s)
+```
+
+Race build:
+```
+hungry: sandbox: poisoned: proc: memory limit exceeded: child process exit status 66: ==2317976==ERROR: ThreadSanitizer failed to allocate 0x2000000 (33554432) bytes at address 306002000000 (errno: 12), after 416.100474ms
+meanwhile the other child served 1017 calls (172 after the kill) and the in-process sandbox 3436 (548 after); 0 and 0 failed; the parent's heap grew by -54 KiB
+--- PASS: TestDemoHungryChildIsKilled (0.95s)
+```
+
+The test also checks four more things:
+- The hungry error matches `proc.ErrMemoryLimit`, `proc.ErrExited` and `sandbox.ErrPoisoned`.
+- A later call returns the same error.
+- A replacement child works.
+- No goroutine or child process outlives `Close`.
+
+**2. A recorded run replays identically** (`sandbox/replay_demo_test.go`, `TestDemoRecordedRunReplaysIdentically`).
+- The run uses the real clock, `crypto/rand`, and a host function that returns a counter and `time.Now()` after a random delay of up to 2 ms.
+- It includes a `Promise.race` between a timer and that host call.
+- It includes a `Call` served while `Run` drives timers, and a call ended by its deadline.
+- The replay's host function fails the test if called.
+```
+journal: 102 lines, 6371 bytes; tick ran 11 times
+log lines, identical in both runs (9)
+replayed Call step -> {"label":"a","calls":1,...,"winner":"timer","n":2,"at":"2026-12-21T21:44:28.411454642+13:00"}
+replayed Call step -> {"label":"during run","calls":4,...,"winner":"timer","n":10,...}
+replayed Run  ->
+replayed Call spin ->  sandbox: poisoned: sandbox: deadline exceeded
+edited op at line 93: sandbox: replay diverged at journal line 94 (request 6): journal has {"k":"effect","name":"console.info","data":"bg 3 11 ..."}; replay reported effect console.info "bg 3 4242 ..."
+--- PASS: TestDemoRecordedRunReplaysIdentically (0.14s)
+```
+Changing one host result in the journal, from 11 to 4242, is caught at the first effect that shows it.
+
+## `proc`: a sandbox in a child process
+
+`proc.New` re-runs the consumer's own binary. That binary must call `proc.Main` first in `main` or `TestMain`. In a child, Main builds the sandbox with the consumer's Builder and serves the parent. Anywhere else it returns at once. `New` returns a `sandbox.Sandbox`, so moving a sandbox into a child is one line.
+
+```go
+func main() {
+	proc.Main(func(params json.RawMessage) (sandbox.Config, error) {
+		var p struct{ Tenant, Version string }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return sandbox.Config{}, err
+		}
+		return sandbox.Config{
+			Source:  source.Dir(filepath.Join("hooks", p.Tenant, p.Version)),
+			Globals: []sandbox.Installer{platform.Core(), inputs},
+			Limits:  limits.Call{Deadline: time.Second},
+		}, nil
+	})
+	sb, err := proc.New(ctx, proc.Options{
+		Params:      json.RawMessage(`{"Tenant":"acme","Version":"v7"}`),
+		MemoryLimit: 256 << 20,
+	})
+	// sb.Load, sb.Call and sb.Run as in-process.
+}
+```
+
+API:
+- `func Main(build Builder)`
+- `type Builder func(params json.RawMessage) (sandbox.Config, error)`
+- `func New(ctx context.Context, opts Options) (sandbox.Sandbox, error)`
+- `type Options struct { Params json.RawMessage; Name string; MemoryLimit int64; Grace time.Duration; Log *slog.Logger; Stderr io.Writer; Path string }`
+- `ErrExited` and `ErrMemoryLimit`
+
+How it works:
+- **The hard limit.** It is `RLIMIT_DATA` at the child's start-up VmData plus `MemoryLimit`. The child sets it on itself before it reads Params or runs the Builder. `debug.SetMemoryLimit` only paces the GC. Alone, at 256 MiB, it let the heap pass 1 GiB in 1.5 s (measured).
+- **The wire.** Requests and replies use fds 3 and 4, both close-on-exec. A frame is two lengths, then JSON, then a raw payload, capped at 64 MiB. Arguments and results cross byte for byte, and a result costs the parent one copy.
+- **Classifying a death.** Only fd 2 decides how a child died, and only the runtime writes there. `Main` sends `os.Stderr` and `log` to a dup of stdout, so a script can neither forge a fatal line nor hide one.
+- **Kills.** A `Load` or `Call` left unanswered `Grace` after its context or `Limits.Deadline` ends is killed. `Run` is never killed. A call made while `Run` is in flight is killed only for its context.
+- **Detecting death.** The parent learns of a child's death from wait(2), not from end of file. A child that sends no hello within 3 s is killed. A child ends when its parent dies, even while its Builder hangs.
+
+Costs, measured:
+- Start takes 9 to 17 ms.
+- A child holds about 16 MiB.
+- A `Call` takes 134 to 182 µs, against 22 to 26 µs in-process.
+- Under `-race`, ThreadSanitizer's shadow memory counts against the limit. Start-up VmData is 426 MiB, so a script gets about a third of `MemoryLimit` as heap.
+
+## Record and replay
+
+```go
+var journal bytes.Buffer
+sb, err := sandbox.New(sandbox.Config{Source: src, Globals: gs, Journal: &journal})
+// sb.Load, sb.Call, sb.Run as usual.
+if err := sb.Close(); err != nil { /* the journal is incomplete, or its writer failed */ }
+
+outcomes, err := sandbox.Replay(ctx, sandbox.Config{Source: src, Globals: gs}, &journal)
+var d *sandbox.Divergence
+if errors.As(err, &d) { /* d.Line, d.Request, d.Want, d.Got */ }
+```
+
+API:
+- `Config.Journal io.Writer`
+- `func Replay(ctx, cfg, journal io.Reader) ([]Outcome, error)`
+- `type Outcome struct { Method, Name string; Args []json.RawMessage; Result json.RawMessage; Err error }`
+- `type Divergence struct { Line, Request int; Want, Got string }`
+- `Host.Effect(name, data string)`
+- `Host.Unreplayable(reason string)`
+
+How it works:
+- **What is recorded.** The owner goroutine is the only place that sees which of the timers, Go completions and queued requests runs next. So the journal records that goroutine's decisions:
+  - every clock and random read
+  - every Go result, and when it settled
+  - idles and wakes
+  - how each request ended
+  - effects
+- **Replay.** It repeats the run on a new sandbox's owner goroutine and never runs Go work. Host functions are called, but the work they pass to `Host.Go` is not, and the recorded results settle their promises where they settled when recorded.
+- **Effects.** `platform.Console` reports console lines as effects, `host` reports each host call and its argument, and uncaught errors are reported too. A replay that logs or calls something different diverges.
+- **The journal writer.** A goroutine of its own writes the journal, so a slow writer never blocks the VM. It falls back to marking the journal incomplete: past a 64 MiB backlog, or after 500 ms without progress at `Close`.
+- **Zone and locale.** The header records the host's time zone and locale, and the replay sets both on its VM.
+- **Unreplayable installers.** gostd calls `Host.Unreplayable`, because its synchronous natives read Go-side state its goroutines change. A journaled sandbox refuses it, however deeply it is nested.
+
+Costs, measured with `BenchmarkCall` at `-cpu 2` (median ns):
+
+| Case | No journal | Journal |
+|---|---|---|
+| pure function | 18,125 | 23,140 |
+| clock and random reads | 22,925 | 32,357 |
+| host call | 50,746 | 68,547 |
+
+`New` plus `Close` with a journal takes 85 µs, against about 50 µs without one. Most of the difference is starting the writer goroutine.
+
+Limits, documented on `Replay`:
+- Only effects and results are compared, not `Host.Log` output.
+- Runs that depend on the garbage collector (`WeakRef`, `FinalizationRegistry`) do not replay. They give a `Divergence`, never a silent nil.
+- A request recorded without any deadline is bounded only by Replay's `ctx`.
+- gostd cannot be recorded.
+
+## Adversarial reviews
+
+Each review ran as a fresh agent with only the code. It committed one failing test per finding. A separate fixer then took those tests as its gate, and every fix landed as its own commit naming its finding.
+
+**`proc`: 10 findings, all fixed.**
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | fds 3 and 4 leaked into anything the child started, so a helper holding the reply pipe hid the child's death and `Close` hung | close-on-exec, and death from wait(2) |
+| 2 | a call made during `Run` was killed for `Limits.Deadline` while it waited for Run's event | only its context kills it |
+| 3 | death classification scanned 1 MiB, could be forged or buried by a script, and missed `pthread_create` failures | fd 2 is the runtime's alone; anchored patterns |
+| 4 | a 32 MiB console line cost the parent 176 MiB | raw payload framing; child text cut to 64 KiB (0 MiB growth after) |
+| 5 | Ctrl-C to the group killed children before the parent could shut down | the child catches SIGINT, SIGTERM and SIGHUP |
+| 6 | a binary replaced on disk was what new children ran | `/proc/self/exe` on Linux |
+| 7 | a program that never calls Main held `New` forever | 3 s hello bound |
+| 8 | results were HTML-escaped on the way back | raw payload |
+| 9 | a huge `Limits.Deadline` overflowed and killed every call | saturating add |
+| 10 | a big exception lost its `*ScriptError` type | cut Message and Stack, keep the type |
+
+The fixer also fixed five of the six lower items:
+- a `Call` during `Close` returned (nil, nil)
+- the child's log named the wrong cause
+- Params were read before the limit was set
+- a child whose Builder hung was orphaned
+- a Builder could start a chain of children
+
+The sixth is not fixed. A panicking `Options.Log` handler crashes the parent, as it does in-process.
+
+**After the merge I found and fixed one more case myself.** Without `-race`, a memory death at 64 MiB sometimes came back as SIGSEGV instead of "out of memory". That happened once in 48 deaths. The cause is in Go 1.27 itself. `newSpanSPMC` in `runtime/mgcmark_greenteagc.go:723` stores a nil ring when `sysAlloc` fails, and `tryDrain` writes through it at line 520. I read the source and captured the trace. A SIGSEGV whose faulting function is `runtime.(*spanQueue).tryDrain` now counts as memory for a child with a `MemoryLimit` (d4650dc). Only the runtime writes fd 2, so a script cannot fake this. Since then, 15 normal and 4 race repeats of the memory tests all pass.
+
+**I also fixed a flake in the demo.** It failed once in 15 repeats, because garbage from earlier tests counted against its 16 MiB heap bound. It now measures after a collection (1355ab3).
+
+**Record and replay: 10 findings, all fixed or documented.**
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | gostd wrapped in another installer slipped past the refusal, and the replay ran a real channel send | `Host.Unreplayable`, checked after each top-level installer |
+| 2 | a stalled journal writer blocked the owner goroutine, so deadlines and `Close` stopped working | writer goroutine, bounded backlog, 500 ms stall bound |
+| 3 | host result bytes were charged in Go work, so replay skipped them and live runs depended on timing | charged on the owner goroutine as the result reaches JavaScript |
+| 4 | replay had no bound of its own and hung | each request records its deadline; `2*dl + 250ms` backstop gives a Divergence |
+| 5 | cleanups ran after the close line, so their effects were lost | cleanups first |
+| 6 | a `GoWait` probe that read the clock broke replay | probes are not journaled |
+| 7 | a journal recorded in one time zone diverged in another | zone and locale in the header |
+| 8 | GC-dependent runs do not replay | documented; asserts a Divergence, never a silent nil |
+| 9 | logs without an effect could be dropped | documented: only effects and results are compared |
+| 10 | the demo's edit helper flaked 1 in 120 | matches by counter and time |
+
+The fixer found two more problems while gating:
+- **An older race in `Close`.** A `Host.Cleanup` could see a `Host.Go` context that was not yet cancelled. It failed `TestHostCleanup` once in a `-count=10` run, and now the context is cancelled before cleanups (c138a1d).
+- **A cost its own finding 7 fix added.** Reading the zone in every recorded VM made journaled `New` 9 times slower. It is now read once per `time.Local` (b0d1ecb).
+
+## Gates on the final commit
+
+All passed.
+- `go build ./... && go vet ./...`. `proc` also cross-builds for js/wasm, plan9, darwin and windows.
+- `AJAR_REQUIRE_TSC=1 go test -race -p 2 -count=1 ./...` across every package. proc took 35.6 s and sandbox 10.8 s.
+- `AJAR_REQUIRE_TSC=1 go test -race -p 2 -cpu 1,2,4 -count=3` on proc, sandbox, gostd, host, platform and every example. proc took 309 s and sandbox 84 s.
+- The fixers' own repeats on their branches:
+  - proc at `-cpu 1,2,4 -count=10`: 30 of 30 runs passed.
+  - sandbox at `-cpu 1,2,4 -count=10`.
+  - The stall and replay tests at `-cpu 1,2,4 -count=20`.
+  - The replay demo 20 times in a row.
+
+## Contradictions of the design, and proposals
+
+All are in `docs/DECISIONS.md`.
+- **The memory limit.** The design's Limits section says untrusted code runs "under `GOMEMLIMIT` or a cgroup". `GOMEMLIMIT` alone stops nothing (measured). `proc` uses `RLIMIT_DATA` relative to start-up VmData, with `debug.SetMemoryLimit` as pacing. A cgroup works too, but needs a delegated cgroup, so it is a follow-up option. Proposed: change the Limits text.
+- **The child path.** The M5 plan said children run `os.Executable()`. On Linux they now run `/proc/self/exe`, so a deploy that replaces the file does not change what new children run.
+- **Unreplayable.** The plan's `sandbox.Unreplayable` interface was replaced by `Host.Unreplayable`, because a wrapping installer hid the interface. Adding a method to `Host` breaks implementations outside ajar. The repo has none.
+- **A design rule ajar already breaks.** `Source.Open` runs on the owner goroutine (`sandbox/modules.go:64-95`). This predates M5, and it breaks CLAUDE.md's "never block the VM goroutine". A 60 ms import stalled a 5 ms interval by 63 ms (measured; `docs/EKUMA-PATCHES.md` item 3). ajar can prefetch the entry module off the owner goroutine without Ekuma. Static imports below it need Ekuma patch 3. Not fixed in M5.
+- **`host.Args`.** Carried over from M4. Use `host.Args` instead of the `sandbox.Args` that was never built.
+
+## Ekuma patches
+
+`docs/EKUMA-PATCHES.md` proposes eight patches. For each it gives the problem, the evidence, whether it could go upstream, and what ajar does without it. None is applied. It recommends raising per-VM stack and size ceilings first, then exposing a parsed module's static imports. Measurement dropped one candidate. Stock Ekuma already stops on a cancelled context from any goroutine, so an interrupt API is not needed.
+
+## Dependencies
+
+None added. `go.mod` is unchanged in M5. `source/deps_test.go` keeps `proc` free of the AWS SDK.
+
+## Open questions
+
+1. **A Go runtime bug.** The green tea GC does not check `sysAlloc` in `newSpanSPMC`. ajar now classifies that crash as a memory death. Should we also report it to Go?
+2. **The hello bound.** Should the 3 s bound be an `Option`, for programs whose package init is slow?
+3. **A panicking log handler.** Should a panicking `Options.Log` handler be recovered, in both modes together?
+4. **Fixed journal constants.** Journal constants (64 MiB backlog, 64 KiB writes, 500 ms stall) are fixed. Configurable?
+5. **A stuck journal writer.** A journal `Write` that never returns keeps its goroutine after `Close`, because no `io.Writer` can be cancelled. Is documenting this enough?
+6. **Recording gostd.** It would need journaling at gostd's own choke point. Should it be built after v1?
+7. **`Options.Cgroup`.** Should `proc` take a cgroup for consumers who have a delegated one?
+8. **Children of a child.** Processes a host function starts inherit the child's `RLIMIT_DATA` (inferred, not measured).
+9. **Slow imports.** Should prefetching the entry module off the owner goroutine come before v1?
+
+## Commits on `m5-hardening`
+
+The branch starts from `m4-examples` at ff1ec61. Its 72 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
+- 2 for the plan and the Ekuma patch proposal
+- 9 that build `proc`, and 1 that keeps it out of the AWS SDK's graph
+- 8 that build record and replay
+- 1 for the M5 decisions
+- 27 from the `proc` review (5), its fixes (20) and my two follow-ups
+- 21 from the record and replay review (5) and its fixes (16)
+- 3 docs commits after the reviews, this report included
+
+The delegates' own branches are not needed, because everything on them is already on `m5-hardening`:
+- `m5-proc`, `m5-replay` and `m5-ekuma-patches` (the builders)
+- `m5-proc-review` and `m5-replay-review` (the reviewers)
+- `m5-proc-fixes` and `m5-replay-fixes` (the fixers)
