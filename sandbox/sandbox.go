@@ -54,8 +54,9 @@ type Sandbox interface {
 	// decoded from JSON, awaits its promise, and returns the JSON of the
 	// settled value. undefined becomes null.
 	Call(ctx context.Context, fn string, args ...json.RawMessage) (json.RawMessage, error)
-	// Run drives the event loop until no timer or Go operation is pending, or
-	// ctx ends. Requests made while Run is active are served between events.
+	// Run drives the event loop until no timer or Go operation is pending,
+	// except Host.GoWait work that only the sandbox's own JavaScript could
+	// end, or until ctx ends. Requests made while Run is active are served between events.
 	// An uncaught exception in a timer or an unhandled rejection ends Run with
 	// that error.
 	Run(ctx context.Context) error

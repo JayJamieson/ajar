@@ -243,3 +243,26 @@ func TestCancelledWaitIsNotAStall(t *testing.T) {
 	`)
 	expect(t, sb, map[string]string{"run": `"ok"`, "freed": `"ok"`})
 }
+
+// A WaitGroup that reaches zero and is reused in the same turn has still
+// released the waits pending on it.
+func TestReusedWaitGroupIsNotAStall(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newGo(t, gostd.Options{}, `
+		export async function run() {
+			for (let i = 0; i < 50; i++) {
+				const wg = go.waitGroup();
+				wg.add(1);
+				const p = wg.wait();
+				await tick();
+				wg.done();
+				wg.add(1);
+				await p;
+				wg.done();
+				wg.free();
+			}
+			return "ok";
+		}
+	`)
+	expect(t, sb, map[string]string{"run": `"ok"`})
+}

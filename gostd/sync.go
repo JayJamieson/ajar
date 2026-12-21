@@ -321,10 +321,12 @@ func (wg *WaitGroup) set(n int) error {
 	return nil
 }
 
-func (wg *WaitGroup) isZero() bool {
+// zeroChan returns the channel that closes when the counter next reaches
+// zero, or a closed one if it is zero now.
+func (wg *WaitGroup) zeroChan() <-chan struct{} {
 	wg.mu.Lock()
 	defer wg.mu.Unlock()
-	return wg.n == 0
+	return wg.zero
 }
 
 // Wait waits until the counter is zero, or returns ctx's cause if ctx ends

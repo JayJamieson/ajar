@@ -568,15 +568,28 @@ func (st *state) wgWait(_ context.Context, args []ekuma.Value) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v.wg.isZero() {
+	// Take the zero channel now, on the owner goroutine: the wait ends when
+	// the counter reaches zero after this call, even if an add reopens it
+	// before the goroutine runs, and the stall probe asks the same channel.
+	zero := v.wg.zeroChan()
+	reached := func() bool {
+		select {
+		case <-zero:
+			return true
+		default:
+			return false
+		}
+	}
+	if reached() {
 		return envEmpty, nil
 	}
-	blocked := func() bool { return !v.wg.isZero() }
-	return st.wait([]*handle{h}, uctx, blocked, func(ctx context.Context) string {
-		if err := v.wg.Wait(ctx); err != nil {
-			return envError(err)
+	return st.wait([]*handle{h}, uctx, func() bool { return !reached() }, func(ctx context.Context) string {
+		select {
+		case <-zero:
+			return envEmpty
+		case <-ctx.Done():
+			return envError(context.Cause(ctx))
 		}
-		return envEmpty
 	}), nil
 }
 

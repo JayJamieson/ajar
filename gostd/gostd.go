@@ -372,11 +372,10 @@ func (st *state) wait(hs []*handle, uctx *Context, blocked func() bool, block fu
 		for _, h := range hs {
 			defer h.ops.Done()
 		}
+		defer done.Store(true) // also if block panics, so the probe stops reporting blocked
 		ctx, cancel := opContext(st.root, hs, uctx)
 		defer cancel()
-		env := block(ctx)
-		done.Store(true)
-		return env, nil
+		return block(ctx), nil
 	}
 	if blocked == nil || (uctx != nil && uctx.external) || slices.ContainsFunc(hs, func(h *handle) bool { return h.acct == nil }) {
 		return st.h.Go(work)
