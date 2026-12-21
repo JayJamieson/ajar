@@ -274,8 +274,12 @@ func TestReviewMemoryDeathAsPthreadCreateFailure(t *testing.T) {
 	for range rounds {
 		var stderr syncBuffer
 		sb := newChild(t, params{Dir: dir}, proc.Options{MemoryLimit: 64 << 20, Stderr: &stderr})
-		sbtest.Load(t, sb, "review.js")
-		_, err := sb.Call(sbtest.Context(t), "hungry")
+		// Under -race, 64 MiB is little enough that Load itself sometimes
+		// runs out; that death must be classified too.
+		err := sb.Load(sbtest.Context(t), "review.js")
+		if err == nil {
+			_, err = sb.Call(sbtest.Context(t), "hungry")
+		}
 		if !errors.Is(err, proc.ErrExited) {
 			t.Fatalf("err = %v, want ErrExited", err)
 		}
