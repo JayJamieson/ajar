@@ -137,22 +137,30 @@ func TestReviewBlockingJournalBlocksTheOwner(t *testing.T) {
 	defer cancel()
 	loaded := make(chan error, 1)
 	go func() { loaded <- sb.Load(loadCtx, "main.js") }()
+	returned := false
 	select {
 	case err := <-loaded:
+		returned = true
 		t.Logf("Load returned %v", err)
 	case <-time.After(2 * time.Second):
 		t.Errorf("Load did not return 2s after its 100ms context and 50ms deadline ended: the owner is blocked writing the journal")
 	}
-	closed := make(chan struct{})
-	go func() { sb.Close(); close(closed) }()
+	closed := make(chan error, 1)
+	go func() { closed <- sb.Close() }()
 	select {
-	case <-closed:
+	case err := <-closed:
+		if err == nil {
+			t.Errorf("Close = nil while the journal writer is stalled; want the journal reported incomplete")
+		}
+		closed <- err
 	case <-time.After(time.Second):
 		t.Errorf("Close did not return within 1s while the journal writer is stalled")
 	}
 	unblock()
 	<-closed
-	<-loaded
+	if !returned {
+		<-loaded
+	}
 }
 
 // flagger installs flag(), a synchronous native that reads *on. Its value

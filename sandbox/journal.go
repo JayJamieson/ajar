@@ -45,7 +45,6 @@ package sandbox
 // text in e.
 
 import (
-	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -56,6 +55,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -131,37 +131,151 @@ type event struct {
 	Bad    string          `json:"bad,omitempty"`
 }
 
-// recorder writes a journal. The owner goroutine is its only intended
-// writer; the mutex keeps the stream whole if Go work breaks the rule and
-// reads Host.Clock or Host.Rand, so that Replay reports a divergence rather
-// than a corrupt line.
+// maxBacklog bounds the journal bytes waiting for a slow writer. chunk is
+// the most the writer passes to one Write, and how many bytes waiting wake
+// it before a request ends.
+const (
+	maxBacklog = 64 << 20
+	chunk      = 64 << 10
+)
+
+// journalStall is how long Close waits for a Write of the journal to return.
+const journalStall = 500 * time.Millisecond
+
+var (
+	errJournalBacklog = errors.New("sandbox: journal incomplete: its writer fell 64 MiB behind")
+	errJournalStalled = errors.New("sandbox: journal incomplete: its writer made no progress for 500ms at Close")
+)
+
+// recorder writes a journal. The owner goroutine encodes events into a
+// backlog and a writer goroutine writes it, so that a slow or stalled
+// Config.Journal never blocks the owner. The mutex also keeps the stream
+// whole if Go work breaks the rule and reads Host.Clock or Host.Rand, so
+// that Replay reports a divergence rather than a corrupt line.
 type recorder struct {
-	mu  sync.Mutex
-	w   *bufio.Writer
-	enc *json.Encoder
-	err error // the first error writing the journal
+	w         io.Writer
+	wake      chan struct{} // the backlog has events to write
+	progress  chan struct{} // a write returned
+	exited    chan struct{} // the writer goroutine has returned
+	abandoned atomic.Bool   // Close gave up on the writer, which must not write again
+	finished  sync.Once
+
+	mu      sync.Mutex
+	enc     *json.Encoder // appends to backlog
+	backlog []byte
+	err     error // the first error: writing, the backlog's bound, or a writer stalled at Close
+	closed  bool  // the owner has written its last event
 }
 
 func newRecorder(w io.Writer) *recorder {
-	bw := bufio.NewWriter(w)
-	enc := json.NewEncoder(bw)
-	enc.SetEscapeHTML(false)
-	return &recorder{w: bw, enc: enc}
+	r := &recorder{w: w, wake: make(chan struct{}, 1), progress: make(chan struct{}, 1), exited: make(chan struct{})}
+	r.enc = json.NewEncoder(appender{r})
+	r.enc.SetEscapeHTML(false)
+	go r.write()
+	return r
+}
+
+// appender appends to the backlog for the encoder, under the mutex.
+type appender struct{ r *recorder }
+
+func (a appender) Write(p []byte) (int, error) {
+	a.r.backlog = append(a.r.backlog, p...)
+	return len(p), nil
 }
 
 func (r *recorder) emit(e event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.err == nil {
-		r.err = r.enc.Encode(e)
+	if r.err != nil || r.closed {
+		return
+	}
+	n := len(r.backlog)
+	if err := r.enc.Encode(e); err != nil {
+		r.backlog, r.err = r.backlog[:n], err
+		return
+	}
+	if n > 0 && len(r.backlog) > maxBacklog {
+		r.backlog, r.err = r.backlog[:n], errJournalBacklog
+		return
+	}
+	if len(r.backlog) >= chunk {
+		r.flush()
 	}
 }
 
+// flush wakes the writer to write the backlog.
 func (r *recorder) flush() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// write is the writer goroutine. It exits once it has written the backlog
+// after the owner's last event, after a write fails, or when Close has
+// given up on it.
+func (r *recorder) write() {
+	defer close(r.exited)
+	var batch []byte
+	for range r.wake {
+		r.mu.Lock()
+		batch, r.backlog = r.backlog, batch[:0]
+		last := r.closed
+		r.mu.Unlock()
+		for b := batch; len(b) > 0; {
+			if r.abandoned.Load() {
+				return
+			}
+			n := min(len(b), chunk)
+			if _, err := r.w.Write(b[:n]); err != nil {
+				r.fail(err)
+				return
+			}
+			b = b[n:]
+			select {
+			case r.progress <- struct{}{}:
+			default:
+			}
+		}
+		if last {
+			return
+		}
+	}
+}
+
+// finish ends the journal once the owner goroutine has written its last
+// event, and waits for the writer to write the backlog. It gives up on a
+// Write that has not returned after journalStall. It returns the journal's
+// first error.
+func (r *recorder) finish() error {
+	r.finished.Do(func() {
+		r.mu.Lock()
+		r.closed = true
+		r.mu.Unlock()
+		r.flush()
+		stall := time.NewTimer(journalStall)
+		defer stall.Stop()
+		for {
+			select {
+			case <-r.exited:
+				return
+			case <-r.progress:
+				stall.Reset(journalStall)
+			case <-stall.C:
+				r.abandoned.Store(true)
+				r.fail(errJournalStalled)
+				return
+			}
+		}
+	})
+	return r.error()
+}
+
+func (r *recorder) fail(err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.err == nil {
-		r.err = r.w.Flush()
+		r.err = err
 	}
 }
 

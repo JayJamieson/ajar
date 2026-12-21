@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/JayJamieson/ajar/clock"
@@ -19,6 +20,7 @@ import (
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
+	"github.com/hajimehoshi/ekuma"
 )
 
 func TestJournalRefusesGostd(t *testing.T) {
@@ -133,5 +135,58 @@ func TestJournalDoesNotChangeTheRun(t *testing.T) {
 	}
 	if journal.Len() == 0 {
 		t.Error("the journal is empty")
+	}
+}
+
+// heldWriter collects writes, which wait until release is closed.
+type heldWriter struct {
+	release chan struct{}
+	buf     bytes.Buffer
+}
+
+func (w *heldWriter) Write(p []byte) (int, error) {
+	<-w.release
+	return w.buf.Write(p)
+}
+
+// TestJournalBehindItsWriterIsIncomplete holds the journal's writer while a
+// call reports more than 64 MiB of effects. The call finishes, and once the
+// writer moves, Close reports the journal incomplete, which it is: it ends
+// before the call's last effect and has no close line.
+func TestJournalBehindItsWriterIsIncomplete(t *testing.T) {
+	leakcheck.Check(t)
+	const effects, size = 72, 1 << 20
+	big := strings.Repeat("x", size)
+	loud := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "loud", vm.FuncOf("loud", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			h.Effect("loud", big)
+			return ekuma.Undefined(), nil
+		}))
+	})
+	w := &heldWriter{release: make(chan struct{})}
+	w.buf.Grow(effects * size) // so that no Write is slow enough for Close to give up on it
+	sb, err := sandbox.New(sandbox.Config{
+		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f(n) { for (let i = 0; i < n; i++) loud(); return n; }`)}}),
+		Globals: []sandbox.Installer{loud},
+		Journal: w,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustLoad(t, sb, "main.js")
+	if got := call(t, sb, "f", effects); got != "72" {
+		t.Errorf("f(%d) = %s while the journal's writer is held", effects, got)
+	}
+	close(w.release)
+	if err := sb.Close(); err == nil {
+		t.Error("Close = nil; want the journal reported incomplete")
+	}
+	journal := w.buf.Bytes()
+	if n := bytes.Count(journal, []byte(`"name":"loud"`)); n == 0 || n >= effects {
+		t.Errorf("the journal has %d of the %d effects; want a prefix", n, effects)
+	}
+	if bytes.Contains(journal, []byte(`{"k":"close"}`)) {
+		t.Error("an incomplete journal has a close line")
 	}
 }

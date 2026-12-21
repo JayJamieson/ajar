@@ -47,13 +47,20 @@ type Config struct {
 	// Journal, if set, receives a record of the run that Replay can repeat:
 	// the requests the owner goroutine served and in what order, every clock
 	// and random read, the result of every Go operation and when it settled,
-	// and every effect installers report through Host.Effect. The owner
-	// goroutine writes it, and flushes it after each request. Recording does
+	// and every effect installers report through Host.Effect. Recording does
 	// not change what the sandbox does, except that clock readings carry no
 	// monotonic reading. In a recorded sandbox only the owner goroutine may
 	// read Host.Clock and Host.Rand: Go work must not. New fails if an
-	// installer calls Host.Unreplayable. Close returns the first error
-	// writing the journal.
+	// installer calls Host.Unreplayable.
+	//
+	// A goroutine of the sandbox's own writes the journal, in calls of at
+	// most 64 KiB, after each top-level request and whenever 64 KiB are
+	// waiting, so that a slow writer never delays the sandbox. A writer
+	// 64 MiB behind fails the journal: recording stops there. Close waits
+	// for the writer to finish, unless a call to Write has not returned
+	// after 500ms; then Close reports the journal incomplete, and the
+	// sandbox makes no further call to Write, though the stalled call may
+	// still return later. Close returns the journal's first error.
 	Journal io.Writer
 }
 
@@ -247,7 +254,7 @@ func (s *sandbox) Close() error {
 	s.shut()
 	<-s.exited
 	if s.rec != nil {
-		return s.rec.error()
+		return s.rec.finish()
 	}
 	return nil
 }
