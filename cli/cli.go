@@ -310,19 +310,7 @@ func (c *command) types(args []string) int {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return c.fail(err)
 	}
-	files := []struct{ name, body string }{
-		{"platform.d.ts", platform.DTS()},
-		{"ajar-host.d.ts", host.LibDTS()},
-		{"ajar-go.d.ts", gostd.DTS()},
-		{"ajar-test.d.ts", testDTS},
-	}
-	if len(c.opts.grant) > 0 {
-		files = append(files, struct{ name, body string }{"ajar-go-granted.d.ts", gostd.GrantedDTS(c.opts.grant)})
-	}
-	for _, m := range c.opts.modules {
-		files = append(files, struct{ name, body string }{fileName(m.Name()) + ".d.ts", m.DTS()})
-	}
-	for _, f := range files {
+	for _, f := range c.opts.typeFiles() {
 		p := filepath.Join(dir, f.name)
 		if err := os.WriteFile(p, []byte(f.body), 0o644); err != nil {
 			return c.fail(err)
@@ -330,6 +318,28 @@ func (c *command) types(args []string) int {
 		fmt.Fprintln(c.stdout, p)
 	}
 	return 0
+}
+
+// file is a file the CLI writes: a name and its contents.
+type file struct{ name, body string }
+
+// typeFiles returns the .d.ts files for the globals, the library modules and
+// the binary's grants and host modules, as ajar types and ajar init write
+// them.
+func (o *options) typeFiles() []file {
+	files := []file{
+		{"platform.d.ts", platform.DTS()},
+		{"ajar-host.d.ts", host.LibDTS()},
+		{"ajar-go.d.ts", gostd.DTS()},
+		{"ajar-test.d.ts", testDTS},
+	}
+	if len(o.grant) > 0 {
+		files = append(files, file{"ajar-go-granted.d.ts", gostd.GrantedDTS(o.grant)})
+	}
+	for _, m := range o.modules {
+		files = append(files, file{fileName(m.Name()) + ".d.ts", m.DTS()})
+	}
+	return files
 }
 
 // fileName turns a module name such as "app:geo" into "app-geo".
