@@ -83,7 +83,7 @@ func (l *logBuf) logger() *slog.Logger {
 	}))
 }
 
-func TestCoreInstallsConsoleAndTimers(t *testing.T) {
+func TestCoreInstallsEveryGlobal(t *testing.T) {
 	leakcheck.Check(t)
 	sb := load(t, `export const kinds = () => [
 		console, setTimeout, setInterval, clearTimeout, clearInterval, queueMicrotask, URL, URLSearchParams,
