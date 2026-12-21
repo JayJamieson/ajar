@@ -48,6 +48,7 @@ func TestParse(t *testing.T) {
 		{"https://x/\x00y", "", "https://x/%00y"},
 		{"sc://\u00f1/x", "", "sc://%C3%B1/x"},
 		{"http://a/b/c/./../../g", "", "http://a/g"},
+		{"http://12345678901234567890123456789b/", "", "http://12345678901234567890123456789b/"},
 		{"g;x?y#s", "http://a/b/c/d;p?q", "http://a/b/c/g;x?y#s"},
 		{"//g", "http://a/b/c/d;p?q", "http://g/"},
 		{"..", "http://a/b/c/d;p?q", "http://a/b/"},

@@ -104,6 +104,8 @@ func endsInANumber(s string) bool {
 	return ok
 }
 
+var radixDigits = map[int]string{8: "01234567", 10: "0123456789", 16: "0123456789abcdefABCDEF"}
+
 func parseIPv4Number(s string) (uint64, bool) {
 	if s == "" {
 		return 0, false
@@ -117,6 +119,9 @@ func parseIPv4Number(s string) (uint64, bool) {
 	}
 	if s == "" {
 		return 0, true
+	}
+	if strings.Trim(s, radixDigits[base]) != "" {
+		return 0, false // a non-digit; ParseUint would report overflow first
 	}
 	n, err := strconv.ParseUint(s, base, 64)
 	if err != nil {
