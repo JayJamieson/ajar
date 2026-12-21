@@ -6,7 +6,7 @@ Read `ARCHITECTURE.md` for the layers, the call path and the sandbox lifecycle. 
 
 ## Commands
 
-Go 1.27 is at `~/.local/go/bin`, which is not on `PATH`. Run `export PATH=$HOME/.local/go/bin:$PATH` first.
+ajar needs Go 1.27. If `go version` shows an older Go, put 1.27 first on `PATH`. On the owner's machine that is `export PATH=$HOME/.local/go/bin:$PATH`.
 
 - Build and vet: `go build ./... && go vet ./...`
 - Test: `go test -race -p 2 ./...`. Keep parallelism at `-p 2`.
