@@ -76,6 +76,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"github.com/JayJamieson/ajar/sandbox"
@@ -140,6 +141,13 @@ const childEnv = "AJAR_PROC_CHILD"
 
 var errNoMain = errors.New("proc: New was called in a child process that did not call proc.Main; call proc.Main first in main (or TestMain)")
 
+// serving is set in a child that Main serves. It refuses New: a Builder or
+// host function that asked for a child of its own could start a chain of
+// processes without end.
+var serving atomic.Bool
+
+var errNested = errors.New("proc: New was called in a child process that proc.Main serves; a child sandbox cannot start children of its own")
+
 var errMemoryLimitUnsupported = fmt.Errorf("proc: Options.MemoryLimit needs Linux, not %s", runtime.GOOS)
 
 // Main serves a sandbox and exits if New started this process, and returns
@@ -149,6 +157,7 @@ func Main(build Builder) {
 		return
 	}
 	os.Unsetenv(childEnv)
+	serving.Store(true)
 	os.Exit(serveChild(build))
 }
 
@@ -157,11 +166,14 @@ func Main(build Builder) {
 // sandbox.New have succeeded. ctx bounds the start, not the sandbox. A
 // child that has not called Main 3 s after it started is killed, whatever
 // ctx allows. If the child exits before it is ready, the error matches
-// ErrExited.
+// ErrExited. New fails in a child process, so a child sandbox cannot start
+// children of its own.
 func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 	switch {
 	case os.Getenv(childEnv) != "":
 		return nil, errNoMain
+	case serving.Load():
+		return nil, errNested
 	case opts.MemoryLimit < 0:
 		return nil, fmt.Errorf("proc: Options.MemoryLimit is negative (%d)", opts.MemoryLimit)
 	case opts.MemoryLimit > 0 && !memoryLimitSupported:

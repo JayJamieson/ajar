@@ -68,6 +68,7 @@ type params struct {
 	Fail     string        `json:",omitempty"` // the Builder fails with this text, wrapping fs.ErrNotExist
 	Corrupt  bool          `json:",omitempty"` // install corrupt(), which writes a bad frame header to the reply pipe
 	Hang     string        `json:",omitempty"` // the Builder writes its process id to this file and never returns
+	Nest     bool          `json:",omitempty"` // the Builder asks for a child sandbox built from the same params
 }
 
 func build(raw json.RawMessage) (sandbox.Config, error) {
@@ -77,6 +78,13 @@ func build(raw json.RawMessage) (sandbox.Config, error) {
 	}
 	if p.Exit != 0 {
 		os.Exit(p.Exit)
+	}
+	if p.Nest {
+		sb, err := proc.New(context.Background(), proc.Options{Params: raw})
+		if err == nil {
+			sb.Close()
+		}
+		return sandbox.Config{}, err
 	}
 	if p.Hang != "" {
 		os.WriteFile(p.Hang, []byte(strconv.Itoa(os.Getpid())), 0o644)

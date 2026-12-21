@@ -613,3 +613,14 @@ func TestParentDeathEndsAHangingBuilder(t *testing.T) {
 	waitGone(t, pid, 5*time.Second)
 	t.Logf("child %d gone %v after its parent was killed", pid, time.Since(killed))
 }
+
+// A child refuses New, so a Builder that asks for a child of its own
+// cannot start a chain of processes without end.
+func TestChildRefusesNew(t *testing.T) {
+	leakcheck.Check(t)
+	_, err := proc.New(sbtest.Context(t), childOptions(t, params{Dir: writeScripts(t), Nest: true}, proc.Options{}))
+	t.Logf("%v", err)
+	if err == nil || !strings.Contains(err.Error(), "a child process that proc.Main serves") {
+		t.Fatalf("err = %v, want New refused in the child", err)
+	}
+}
