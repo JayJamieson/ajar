@@ -104,7 +104,7 @@ func unmarshalSpecial(dec *jsontext.Decoder, p any) error {
 		}
 		d, err := time.ParseDuration(s)
 		if err != nil {
-			return fmt.Errorf("invalid duration %q", s)
+			return valueError(fmt.Sprintf("invalid duration %q", s))
 		}
 		v.SetInt(int64(d))
 		return nil
@@ -115,7 +115,7 @@ func unmarshalSpecial(dec *jsontext.Decoder, p any) error {
 		}
 		b, ok := new(big.Int).SetString(s, 10)
 		if !ok {
-			return fmt.Errorf("invalid integer %q", s)
+			return valueError(fmt.Sprintf("invalid integer %q", s))
 		}
 		v.Set(reflect.ValueOf(b))
 		return nil
@@ -128,7 +128,7 @@ func unmarshalSpecial(dec *jsontext.Decoder, p any) error {
 		}
 		n, err := strconv.ParseInt(s, 10, t.Bits())
 		if err != nil {
-			return fmt.Errorf("invalid %s %q", t, s)
+			return valueError(fmt.Sprintf("invalid %s %q", t, s))
 		}
 		v.SetInt(n)
 		return nil
@@ -139,12 +139,40 @@ func unmarshalSpecial(dec *jsontext.Decoder, p any) error {
 		}
 		n, err := strconv.ParseUint(s, 10, t.Bits())
 		if err != nil {
-			return fmt.Errorf("invalid %s %q", t, s)
+			return valueError(fmt.Sprintf("invalid %s %q", t, s))
 		}
 		v.SetUint(n)
 		return nil
 	}
 	return errors.ErrUnsupported
+}
+
+// valueError is a value the bridge's own decoding rejects.
+type valueError string
+
+func (e valueError) Error() string { return string(e) }
+
+// argMessage describes an argument that did not decode, in stable words of
+// the bridge's own rather than json/v2's, whose wording may change.
+func argMessage(err error) string {
+	se, ok := errors.AsType[*json.SemanticError](err)
+	if !ok {
+		return "invalid argument"
+	}
+	msg := "invalid argument"
+	if se.JSONPointer != "" {
+		msg += " at " + string(se.JSONPointer)
+	}
+	if ve, ok := errors.AsType[valueError](err); ok {
+		return msg + ": " + string(ve)
+	}
+	if se.GoType != nil {
+		msg += ": expected Go " + se.GoType.String()
+		if se.JSONKind != 0 {
+			msg += ", got JSON " + se.JSONKind.String()
+		}
+	}
+	return msg
 }
 
 func readString(dec *jsontext.Decoder) (string, error) {

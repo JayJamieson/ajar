@@ -80,7 +80,8 @@ func TestModuleFunctionsConstantsAndErrors(t *testing.T) {
 		export const radius = () => earthRadiusKm;
 		export async function errors() {
 			const out = [];
-			for (const f of [() => locate("atlantis"), () => plain(), () => locate(42), () => locate("a", "b")]) {
+			for (const f of [() => locate("atlantis"), () => plain(), () => locate(42), () => locate("a", "b"),
+				() => distance({ A: { lat: "north" } })]) {
 				try { await f(); out.push("resolved"); }
 				catch (e) { out.push([e.name, e instanceof HostError, e.code ?? null, e.message].join("|")); }
 			}
@@ -97,8 +98,9 @@ func TestModuleFunctionsConstantsAndErrors(t *testing.T) {
 	}
 	want := `["HostError|true|ERR_NOT_FOUND|lookup failed: no place called atlantis",` +
 		`"HostError|true|ERR_HOST|plain failure",` +
-		`"TypeError|false||invalid argument: json: cannot unmarshal JSON number into Go string",` +
-		`"TypeError|false||locate takes one argument"]`
+		`"TypeError|false||invalid argument: expected Go string, got JSON number",` +
+		`"TypeError|false||locate takes one argument",` +
+		`"TypeError|false||invalid argument at /A/lat: expected Go float64, got JSON string"]`
 	if got := sbtest.Call(t, sb, "errors"); got != want {
 		t.Errorf("errors() =\n%s\nwant\n%s", got, want)
 	}
@@ -335,5 +337,23 @@ func TestBuilderPanics(t *testing.T) {
 			}()
 			f()
 		}()
+	}
+}
+
+func TestBridgeValueErrors(t *testing.T) {
+	leakcheck.Check(t)
+	mod := host.NewModule("app:v").
+		Func("dur", echo[time.Duration]()).
+		Func("i8", echo[int8]())
+	dir := sbtest.WriteDir(t, map[string]string{"main.js": `
+		import { dur, i8 } from "app:v";
+		const msg = async (f) => { try { await f(); return "ok"; } catch (e) { return e.name + ": " + e.message; } };
+		export const run = async () => [await msg(() => dur("soon")), await msg(() => i8("300")), await msg(() => i8(5n))];
+	`})
+	sb := sbtest.New(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{mod}})
+	sbtest.Load(t, sb, "main.js")
+	want := `["TypeError: invalid argument: invalid duration \"soon\"","TypeError: invalid argument: invalid int8 \"300\"","ok"]`
+	if got := sbtest.Call(t, sb, "run"); got != want {
+		t.Errorf("run() =\n%s\nwant\n%s", got, want)
 	}
 }

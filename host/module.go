@@ -230,7 +230,7 @@ func envelope(out []byte, err error) string {
 	}
 	e := jsError{Name: "HostError", Message: err.Error(), Code: "ERR_HOST"}
 	if ae, ok := errors.AsType[*argError](err); ok {
-		e = jsError{Name: "TypeError", Message: "invalid argument: " + ae.Error()}
+		e = jsError{Name: "TypeError", Message: argMessage(ae.err)}
 	} else if c, ok := errors.AsType[codedError](err); ok && c.Code() != "" {
 		e.Code = c.Code()
 	}
