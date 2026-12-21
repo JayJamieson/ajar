@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: MIT
+
+package sandbox
+
+// The journal format is private to this package and versioned by its first
+// line. A journal is JSON Lines: one object per event, written by the owner
+// goroutine when it consumes an input or makes a decision, in that order.
+// Field k names the event:
+//
+//	hdr     v, name, limits    first line: format version 1, the sandbox's name and limits
+//	ready   mods               setup finished; the host modules it defined, sorted
+//	mod     name, data         a source module was opened at version data
+//	now     t                  a clock reading, in Unix nanoseconds
+//	rand    b, e               random bytes read (base64), and the read's error
+//	req     n, via, m, name, args, cause, e
+//	                           request n was taken: via top (between requests), ready
+//	                           or wait (from a step while Run is active); m is Load,
+//	                           Call or Run; cause (with e for its text) if the owner
+//	                           refused it unrun because the sandbox was closed or its
+//	                           context had ended
+//	op      op, via, r|e|panic|bad
+//	                           Go operation op (numbered as started, from 1) settled
+//	                           with value r, error text e or panic text; bad names a
+//	                           value that JSON cannot carry exactly
+//	idle                       nothing pending could make progress: Run returns, a
+//	                           Call or Load stalls
+//	wake                       a step woke because a timer was due
+//	end     n, at, cause, e, poison
+//	                           request n stopped because its context ended or the
+//	                           sandbox closed, which the owner saw at step (the start
+//	                           of a step), op (a Go result was dropped), wait (while
+//	                           waiting) or js (JavaScript or Ekuma stopped); poison if
+//	                           that poisoned the sandbox
+//	keep    n, cause, e        unhandled rejections were kept unreported because
+//	                           request n's context had ended
+//	effect  name, data         Host.Effect
+//	done    n, r|e             request n returned: Call's result, or the error text
+//	close                      the owner goroutine exited
+//
+// A cause is closed, deadline (ErrDeadline), ctxdeadline
+// (context.DeadlineExceeded), canceled (context.Canceled), or other with its
+// text in e.
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	mrand "math/rand/v2"
+	"reflect"
+	"slices"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/JayJamieson/ajar/clock"
+	"github.com/JayJamieson/ajar/limits"
+	"github.com/hajimehoshi/ekuma"
+)
+
+const journalVersion = 1
+
+type kind string
+
+const (
+	kHdr    kind = "hdr"
+	kReady  kind = "ready"
+	kMod    kind = "mod"
+	kNow    kind = "now"
+	kRand   kind = "rand"
+	kReq    kind = "req"
+	kOp     kind = "op"
+	kIdle   kind = "idle"
+	kWake   kind = "wake"
+	kEnd    kind = "end"
+	kKeep   kind = "keep"
+	kEffect kind = "effect"
+	kDone   kind = "done"
+	kClose  kind = "close"
+)
+
+// via says how the owner goroutine took a request or a Go result.
+type via string
+
+const (
+	viaTop   via = "top"   // between requests
+	viaReady via = "ready" // during a step, without waiting
+	viaWait  via = "wait"  // during a step, after waiting
+)
+
+// endSite is where the owner goroutine saw a request's context end.
+type endSite string
+
+const (
+	atStep  endSite = "step"
+	atFlush endSite = "flush"
+	atOp    endSite = "op"
+	atWait  endSite = "wait"
+	atJS    endSite = "js"
+)
+
+// event is one journal line. See the format above.
+type event struct {
+	K      kind            `json:"k"`
+	V      int             `json:"v,omitempty"`
+	Name   string          `json:"name,omitempty"`
+	Limits *limits.Call    `json:"limits,omitempty"`
+	Mods   []string        `json:"mods,omitempty"`
+	Data   string          `json:"data,omitempty"`
+	T      int64           `json:"t,omitempty"`
+	B      []byte          `json:"b,omitempty"`
+	N      int             `json:"n,omitempty"`
+	Via    via             `json:"via,omitempty"`
+	M      method          `json:"m,omitempty"`
+	Args   []string        `json:"args,omitempty"`
+	Op     uint64          `json:"op,omitempty"`
+	At     endSite         `json:"at,omitempty"`
+	Cause  string          `json:"cause,omitempty"`
+	Poison bool            `json:"poison,omitempty"`
+	R      json.RawMessage `json:"r,omitempty"`
+	E      *string         `json:"e,omitempty"`
+	Panic  *string         `json:"panic,omitempty"`
+	Bad    string          `json:"bad,omitempty"`
+}
+
+// Unreplayable is implemented by an installer whose natives read state that a
+// journal cannot capture, such as Go-side state that its Host.Go work also
+// changes. New refuses it in a Config with a Journal, and Replay refuses it.
+type Unreplayable interface {
+	Unreplayable() string // why, for the error
+}
+
+func checkReplayable(globals []Installer) error {
+	for i, g := range globals {
+		if u, ok := g.(Unreplayable); ok {
+			return fmt.Errorf("sandbox: Globals[%d] cannot be recorded: %s", i, u.Unreplayable())
+		}
+	}
+	return nil
+}
+
+// recorder writes a journal. The owner goroutine is its only intended
+// writer; the mutex keeps the stream whole if Go work breaks the rule and
+// reads Host.Clock or Host.Rand, so that Replay reports a divergence rather
+// than a corrupt line.
+type recorder struct {
+	mu  sync.Mutex
+	w   *bufio.Writer
+	enc *json.Encoder
+	err error // the first error writing the journal
+}
+
+func newRecorder(w io.Writer) *recorder {
+	bw := bufio.NewWriter(w)
+	enc := json.NewEncoder(bw)
+	enc.SetEscapeHTML(false)
+	return &recorder{w: bw, enc: enc}
+}
+
+func (r *recorder) emit(e event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err == nil {
+		r.err = r.enc.Encode(e)
+	}
+}
+
+func (r *recorder) flush() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err == nil {
+		r.err = r.w.Flush()
+	}
+}
+
+func (r *recorder) error() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.err
+}
+
+func (r *recorder) request(q *request, v via, refusal error) {
+	e := event{K: kReq, N: q.n, Via: v, M: q.m, Name: q.name}
+	for _, a := range q.args {
+		e.Args = append(e.Args, string(a))
+	}
+	if refusal != nil {
+		e.Cause, e.E = causeOf(refusal)
+	}
+	r.emit(e)
+}
+
+func (r *recorder) done(q *request) {
+	e := event{K: kDone, N: q.n, R: q.out}
+	if q.err != nil {
+		e.R, e.E = nil, text(q.err.Error())
+	}
+	r.emit(e)
+}
+
+func (r *recorder) end(q *request, at endSite, cause error, poison bool) {
+	e := event{K: kEnd, At: at, Poison: poison}
+	if q != nil {
+		e.N = q.n
+	}
+	e.Cause, e.E = causeOf(cause)
+	r.emit(e)
+}
+
+func (r *recorder) keep(q *request, cause error) {
+	e := event{K: kKeep}
+	if q != nil {
+		e.N = q.n
+	}
+	e.Cause, e.E = causeOf(cause)
+	r.emit(e)
+}
+
+func (r *recorder) op(c completion, v via) {
+	e := event{K: kOp, Op: c.op, Via: v}
+	switch {
+	case c.panic != nil:
+		e.Panic = text(fmt.Sprint(c.panic))
+	case c.err != nil:
+		if msg, ok := errorText(c.err); ok {
+			e.E = &msg
+		} else {
+			e.Bad = fmt.Sprintf("error %T", c.err)
+		}
+	default:
+		if data, ok := resultJSON(c.v); ok {
+			e.R = data
+		} else {
+			e.Bad = fmt.Sprintf("%T", c.v)
+		}
+	}
+	r.emit(e)
+}
+
+func moduleNames(m map[string]*ekuma.Module) []string {
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func text(s string) *string { return &s }
+
+// errorText returns err's text as a replay can reject with it: an error
+// Ekuma turns into a plain Error with that message. A *ScriptError carries a
+// JavaScript value instead, and a nil pointer or a panicking Error method
+// cannot be described.
+func errorText(err error) (msg string, ok bool) {
+	if v := reflect.ValueOf(err); v.Kind() == reflect.Pointer && v.IsNil() {
+		return "", false
+	}
+	if _, isScript := errors.AsType[*ekuma.ScriptError](err); isScript {
+		return "", false
+	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return err.Error(), true
+}
+
+// resultJSON encodes a Go result that a replay can decode into a value that
+// Ekuma converts exactly as it converted the original: JSON's null, booleans,
+// numbers, valid UTF-8 strings, []any and map[string]any. Anything else, such
+// as a *big.Int, an ekuma.Value, a NaN or a typed slice, is not recordable.
+func resultJSON(v any) (json.RawMessage, bool) {
+	norm, ok := jsonValue(v, 0)
+	if !ok {
+		return nil, false
+	}
+	data, err := json.Marshal(norm)
+	if err != nil {
+		return nil, false
+	}
+	return data, true
+}
+
+// maxResultDepth bounds the nesting jsonValue follows, which also stops it on
+// a slice or map that contains itself.
+const maxResultDepth = 1000
+
+func jsonValue(v any, depth int) (any, bool) {
+	if depth > maxResultDepth {
+		return nil, false
+	}
+	switch v := v.(type) {
+	case nil, bool, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, uintptr:
+		return v, true
+	case float32:
+		// Ekuma widens it; JSON would print its shortest float32 form, which
+		// parses back to a different float64.
+		return float64(v), true
+	case string:
+		return v, utf8.ValidString(v)
+	case []any:
+		out := make([]any, len(v))
+		for i, x := range v {
+			var ok bool
+			if out[i], ok = jsonValue(x, depth+1); !ok {
+				return nil, false
+			}
+		}
+		return out, true
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, x := range v {
+			if !utf8.ValidString(k) {
+				return nil, false
+			}
+			var ok bool
+			if out[k], ok = jsonValue(x, depth+1); !ok {
+				return nil, false
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// causeOf classifies why a request's context ended, or why the owner refused
+// a request, for the journal.
+func causeOf(err error) (string, *string) {
+	switch err {
+	case ErrClosed:
+		return "closed", nil
+	case ErrDeadline:
+		return "deadline", nil
+	case context.DeadlineExceeded:
+		return "ctxdeadline", nil
+	case context.Canceled:
+		return "canceled", nil
+	}
+	return "other", text(err.Error())
+}
+
+// recClock journals every reading. Readings drop their monotonic part, so
+// that the recorded run computes with exactly the values a replay will.
+type recClock struct {
+	c clock.Clock
+	r *recorder
+}
+
+func (c recClock) Now() time.Time {
+	t := c.c.Now().Round(0)
+	c.r.emit(event{K: kNow, T: t.UnixNano()})
+	return t
+}
+
+func (c recClock) NewTimer(d time.Duration) clock.Timer { return c.c.NewTimer(d) }
+
+// recRand journals every read: Math.random's Uint64 and Host.Rand's Read.
+type recRand struct {
+	r   io.Reader
+	src mrand.Source
+	rec *recorder
+}
+
+func (x recRand) Read(p []byte) (int, error) {
+	n, err := x.r.Read(p)
+	e := event{K: kRand, B: slices.Clone(p[:n])}
+	if err != nil {
+		e.E = text(err.Error())
+	}
+	x.rec.emit(e)
+	return n, err
+}
+
+func (x recRand) Uint64() uint64 {
+	v := x.src.Uint64()
+	x.rec.emit(event{K: kRand, B: binary.LittleEndian.AppendUint64(nil, v)})
+	return v
+}

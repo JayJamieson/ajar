@@ -69,13 +69,21 @@ type Limits struct {
 }
 
 // Install returns an installer that defines "ajar:go" and "ajar:go/granted".
-func Install(opts Options) sandbox.Installer {
-	return sandbox.InstallerFunc(func(h sandbox.Host) error {
-		if err := install(h, opts); err != nil {
-			return fmt.Errorf("gostd: %w", err)
-		}
-		return nil
-	})
+// It implements sandbox.Unreplayable, so a sandbox with a Config.Journal
+// refuses it.
+func Install(opts Options) sandbox.Installer { return installer{opts} }
+
+type installer struct{ opts Options }
+
+func (i installer) Install(h sandbox.Host) error {
+	if err := install(h, i.opts); err != nil {
+		return fmt.Errorf("gostd: %w", err)
+	}
+	return nil
+}
+
+func (installer) Unreplayable() string {
+	return "gostd's synchronous methods, such as unlock and tryRecv, read Go-side state that its goroutines change, which a replay does not run"
 }
 
 //go:embed shim.js

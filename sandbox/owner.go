@@ -33,6 +33,7 @@ type request struct {
 	out  json.RawMessage // Call's result
 	err  error
 	done chan struct{}
+	n    int // number in the order the owner took requests, from 1
 }
 
 func newRequest(ctx context.Context, m method, name string, args []json.RawMessage) *request {
@@ -70,7 +71,7 @@ func (s *sandbox) own(ready chan<- error) {
 	for {
 		select {
 		case r := <-s.reqs:
-			s.handle(r)
+			s.handle(r, viaTop)
 		case <-s.closing:
 			return
 		}
@@ -78,15 +79,39 @@ func (s *sandbox) own(ready chan<- error) {
 }
 
 // handle runs r on the owner goroutine. A panic, from a host function or from
-// Ekuma, poisons the sandbox.
-func (s *sandbox) handle(r *request) {
-	defer close(r.done)
-	if err := s.state(); err != nil {
-		r.err = err
-		return
+// Ekuma, poisons the sandbox. v says how the owner took r.
+func (s *sandbox) handle(r *request, v via) {
+	s.lastN++
+	r.n = s.lastN
+	outer := s.cur
+	s.cur = r
+	// A refusal the journal must record: a replay cannot tell when Close
+	// happened or a context ended, but it does poison itself again.
+	var refusal, unforeseen error
+	switch {
+	case s.closed():
+		refusal, unforeseen = ErrClosed, ErrClosed
+	case s.Poisoned():
+		refusal = s.poisonErr.Load()
+	case r.ctx.Err() != nil:
+		refusal = context.Cause(r.ctx)
+		unforeseen = refusal
 	}
-	if r.ctx.Err() != nil {
-		r.err = context.Cause(r.ctx)
+	if s.rec != nil {
+		s.rec.request(r, v, unforeseen)
+	}
+	defer func() {
+		if s.rec != nil {
+			s.rec.done(r)
+			if outer == nil {
+				s.rec.flush()
+			}
+		}
+		s.cur = outer
+		close(r.done)
+	}()
+	if refusal != nil {
+		r.err = refusal
 		return
 	}
 	defer func() {
@@ -123,6 +148,10 @@ func (s *sandbox) serve(r *request) error {
 
 // release drops everything the VM holds once the owner goroutine is done.
 func (s *sandbox) release() {
+	if s.rec != nil {
+		s.rec.emit(event{K: kClose})
+		s.rec.flush()
+	}
 	s.runCleanups()
 	s.vm = nil
 	s.jsonParse, s.jsonStr, s.entry = ekuma.Value{}, ekuma.Value{}, ekuma.Value{}
@@ -207,18 +236,27 @@ func (s *sandbox) runContext(ctx context.Context) (context.Context, context.Canc
 	return ctx, func() { stop(); cancel(nil) }
 }
 
-// stopped returns the error for an operation that ended because ctx did.
-// Stopping a Load or Call poisons the sandbox even if no JavaScript was
-// running, because its promise is left half-finished in the VM.
-func (s *sandbox) stopped(ctx context.Context) error {
+// stopped returns the error for an operation that ended because ctx did,
+// which the owner saw at site at. Stopping a Load or Call poisons the sandbox
+// even if no JavaScript was running, because its promise is left
+// half-finished in the VM.
+func (s *sandbox) stopped(ctx context.Context, at endSite) error {
 	if s.closed() {
+		s.journalEnd(at, ErrClosed, false)
 		return ErrClosed
 	}
 	cause := context.Cause(ctx)
 	if errors.Is(cause, context.DeadlineExceeded) {
 		cause = ErrDeadline
 	}
+	s.journalEnd(at, cause, true)
 	return s.poison(cause)
+}
+
+func (s *sandbox) journalEnd(at endSite, cause error, poison bool) {
+	if s.rec != nil {
+		s.rec.end(s.cur, at, cause, poison)
+	}
 }
 
 // jsErr classifies an error from an Ekuma operation. A JavaScript exception
@@ -235,7 +273,7 @@ func (s *sandbox) jsErr(ctx context.Context, err error) error {
 		return &ScriptError{Name: "SyntaxError", Message: syn.Message, Stack: syn.Error()}
 	}
 	if ctx.Err() != nil {
-		return s.stopped(ctx)
+		return s.stopped(ctx, atJS)
 	}
 	if _, ok := errors.AsType[*ekuma.InternalError](err); ok {
 		return s.poison(err)
@@ -260,7 +298,7 @@ func (s *sandbox) scriptError(ctx context.Context, se *ekuma.ScriptError) error 
 	}
 	out := &ScriptError{Name: str("name"), Message: str("message"), Stack: str("stack")}
 	if ctx.Err() != nil {
-		return s.stopped(ctx)
+		return s.stopped(ctx, atJS)
 	}
 	if out.Name == "" && out.Message == "" && out.Stack == "" {
 		out.Message = se.Error()
@@ -279,5 +317,9 @@ func (s *sandbox) uncaught(err error, what string) {
 	}
 }
 
-// effect is Host.Effect. Nothing records effects yet.
-func (s *sandbox) effect(name, data string) {}
+// effect is Host.Effect.
+func (s *sandbox) effect(name, data string) {
+	if s.rec != nil {
+		s.rec.emit(event{K: kEffect, Name: name, Data: data})
+	}
+}

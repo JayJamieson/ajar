@@ -33,9 +33,13 @@ func (f InstallerFunc) Install(h Host) error { return f(h) }
 type Host interface {
 	// VM returns the sandbox's VM.
 	VM() *ekuma.VM
-	// Clock returns the configured clock, which Date already reads.
+	// Clock returns the configured clock, which Date already reads. In a
+	// sandbox with a Config.Journal, read it only on the owner goroutine,
+	// never from Go work: the journal records each reading in the order
+	// the owner makes them.
 	Clock() clock.Clock
-	// Rand returns the configured source of random bytes.
+	// Rand returns the configured source of random bytes. In a sandbox with
+	// a Config.Journal, read it only on the owner goroutine, as for Clock.
 	Rand() io.Reader
 	// Log returns the configured logger, with the "sandbox" attribute set.
 	Log() *slog.Logger

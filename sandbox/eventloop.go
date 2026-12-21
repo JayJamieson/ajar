@@ -122,11 +122,26 @@ func isScriptError(err error) bool {
 	return ok
 }
 
-// completion settles a promise on the owner goroutine once Go work finishes.
-// wait is the operation's key in sandbox.waits, or zero for Host.Go work.
+// completion is the result of Go work, which the owner goroutine settles
+// the operation's promise with.
 type completion struct {
-	settle func(ctx context.Context) error
-	wait   uint64
+	op    uint64 // the operation's number, in the order Go work started
+	res   *ekuma.PromiseResolver
+	v     any
+	err   error
+	panic any
+}
+
+func (c completion) settle(ctx context.Context) error {
+	switch {
+	case c.panic != nil:
+		// Re-raise on the owner goroutine, where handle poisons the sandbox,
+		// as for a panic in a host function.
+		panic(c.panic)
+	case c.err != nil:
+		return c.res.Reject(ctx, c.err)
+	}
+	return c.res.Resolve(ctx, c.v)
 }
 
 // goAsync runs work on a new goroutine and returns a promise that the owner
@@ -138,31 +153,19 @@ type completion struct {
 func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
 	p, res := s.vm.NewPromise()
 	s.pending++
-	var wait uint64
+	s.lastOp++
+	c := completion{op: s.lastOp, res: res}
 	if blocked != nil {
-		s.lastWait++
-		wait = s.lastWait
-		s.waits[wait] = blocked
+		s.waits[c.op] = blocked
 	}
 	life := s.life
 	go func() {
-		v, err, panicked := runWork(work, life)
+		c.v, c.err, c.panic = runWork(work, life)
 		if life.Err() != nil {
 			return // the sandbox is closed or poisoned; nobody will run c
 		}
-		settle := func(ctx context.Context) error {
-			if panicked != nil {
-				// Re-raise on the owner goroutine, where handle poisons the
-				// sandbox, as for a panic in a host function.
-				panic(panicked)
-			}
-			if err != nil {
-				return res.Reject(ctx, err)
-			}
-			return res.Resolve(ctx, v)
-		}
 		select {
-		case s.completions <- completion{settle, wait}:
+		case s.completions <- c:
 		case <-life.Done():
 		}
 	}()
@@ -181,13 +184,17 @@ func runWork(work func(context.Context) (any, error), ctx context.Context) (v an
 	return v, err, nil
 }
 
-func (s *sandbox) complete(ctx context.Context, c completion, serving bool) error {
+// complete settles a Go operation's promise. v says how the owner took c.
+func (s *sandbox) complete(ctx context.Context, c completion, serving bool, v via) error {
+	if s.rec != nil {
+		s.rec.op(c, v)
+	}
 	s.pending--
-	delete(s.waits, c.wait)
+	delete(s.waits, c.op)
 	if ctx.Err() != nil {
 		// The completion raced with the end of the call; the end wins, so a
 		// closing sandbox reports ErrClosed rather than a rejected promise.
-		return s.ended(ctx, serving)
+		return s.ended(ctx, serving, atOp)
 	}
 	// Resolve and Reject run the promise jobs themselves; no AwaitJobs needed.
 	if err := s.jsErr(ctx, c.settle(ctx)); err != nil && !isScriptError(err) {
@@ -203,11 +210,16 @@ func (s *sandbox) complete(ctx context.Context, c completion, serving bool) erro
 // those was ready it blocks until one is. It reports idle when nothing
 // is pending, so nothing could ever happen without a new request.
 func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
-	if err := s.state(); err != nil {
-		return false, err
+	// Close is seen through ended, as a context's end is, so that the journal
+	// records where the owner saw it.
+	if s.closed() {
+		return false, s.ended(ctx, serve, atStep)
+	}
+	if pe := s.poisonErr.Load(); pe != nil {
+		return false, pe
 	}
 	if ctx.Err() != nil {
-		return false, s.ended(ctx, serve)
+		return false, s.ended(ctx, serve, atStep)
 	}
 	s.flushRejections(ctx)
 	// Take one of each kind of ready work, so that timers that are always due
@@ -218,7 +230,7 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	}
 	select {
 	case c := <-s.completions:
-		if err := s.complete(ctx, c, serve); err != nil {
+		if err := s.complete(ctx, c, serve, viaReady); err != nil {
 			return false, err
 		}
 		progressed = true
@@ -227,7 +239,7 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	if serve {
 		select {
 		case r := <-s.reqs:
-			s.handle(r)
+			s.handle(r, viaReady)
 			progressed = true
 		default:
 		}
@@ -236,6 +248,9 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 		return false, nil
 	}
 	if s.stalled() {
+		if s.rec != nil {
+			s.rec.emit(event{K: kIdle})
+		}
 		return true, nil
 	}
 	var due <-chan time.Time
@@ -250,14 +265,17 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	}
 	select {
 	case <-due:
+		if s.rec != nil {
+			s.rec.emit(event{K: kWake})
+		}
 		return false, nil
 	case c := <-s.completions:
-		return false, s.complete(ctx, c, serve)
+		return false, s.complete(ctx, c, serve, viaWait)
 	case r := <-reqs:
-		s.handle(r)
+		s.handle(r, viaWait)
 		return false, nil
 	case <-ctx.Done():
-		return false, s.ended(ctx, serve)
+		return false, s.ended(ctx, serve, atWait)
 	}
 }
 
@@ -278,16 +296,19 @@ func (s *sandbox) stalled() bool {
 	return true
 }
 
-// ended returns the error for a step whose context ended while no JavaScript
-// was running. Run (serving) just stops; a Load or Call is poisoned.
-func (s *sandbox) ended(ctx context.Context, serving bool) error {
-	if serving {
-		if s.closed() {
-			return ErrClosed
-		}
-		return context.Cause(ctx)
+// ended returns the error for a step whose context ended, or whose sandbox
+// closed, while no JavaScript was running; the owner saw it at site at. Run
+// (serving) just stops; a Load or Call is poisoned.
+func (s *sandbox) ended(ctx context.Context, serving bool, at endSite) error {
+	if !serving {
+		return s.stopped(ctx, at)
 	}
-	return s.stopped(ctx)
+	err := context.Cause(ctx)
+	if s.closed() {
+		err = ErrClosed
+	}
+	s.journalEnd(at, err, false)
+	return err
 }
 
 // settle waits for the promise p, running timers and completions meanwhile.
@@ -345,7 +366,15 @@ func (s *sandbox) onUnhandledRejection(_ context.Context, promise, reason ekuma.
 // flushRejections reports the unhandled rejections of promises the sandbox is
 // not awaiting itself. A promise the sandbox awaits is rejected into Go.
 func (s *sandbox) flushRejections(ctx context.Context) {
-	if len(s.rejections) == 0 || s.poisonErr.Load() != nil || ctx.Err() != nil {
+	if len(s.rejections) == 0 || s.poisonErr.Load() != nil {
+		return
+	}
+	if ctx.Err() != nil {
+		// The rejections stay for a later flush. Leaving them is a decision
+		// that depends on when the context ended, so the journal records it.
+		if s.rec != nil {
+			s.rec.keep(s.cur, context.Cause(ctx))
+		}
 		return
 	}
 	pending := s.rejections

@@ -43,6 +43,18 @@ type Config struct {
 	Log     *slog.Logger // console output; nil means slog.Default()
 	Cache   *Cache       // compiled modules; nil means the process-wide cache
 	Name    string       // value of the "sandbox" attribute on console records; empty means an assigned id
+
+	// Journal, if set, receives a record of the run that Replay can repeat:
+	// the requests the owner goroutine served and in what order, every clock
+	// and random read, the result of every Go operation and when it settled,
+	// and every effect installers report through Host.Effect. The owner
+	// goroutine writes it, and flushes it after each request. Recording does
+	// not change what the sandbox does, except that clock readings carry no
+	// monotonic reading. In a recorded sandbox only the owner goroutine may
+	// read Host.Clock and Host.Rand: Go work must not. New refuses an
+	// installer that implements Unreplayable. Close returns the first error
+	// writing the journal.
+	Journal io.Writer
 }
 
 // Sandbox owns one VM. See the package documentation for its rules.
@@ -143,6 +155,15 @@ func New(cfg Config) (Sandbox, error) {
 		timerByID:   map[int]*timer{},
 		waits:       map[uint64]func() bool{},
 	}
+	if cfg.Journal != nil {
+		if err := checkReplayable(cfg.Globals); err != nil {
+			return nil, err
+		}
+		s.rec = newRecorder(cfg.Journal)
+		s.cfg.Clock = recClock{cfg.Clock, s.rec}
+		s.cfg.Rand = recRand{cfg.Rand, randSource(cfg.Rand), s.rec}
+		s.rec.emit(event{K: kHdr, V: journalVersion, Name: cfg.Name, Limits: &cfg.Limits})
+	}
 	s.life, s.endLife = context.WithCancelCause(context.Background())
 	ready := make(chan error, 1)
 	go s.own(ready)
@@ -198,13 +219,16 @@ type sandbox struct {
 	timerSeq    uint64
 	completions chan completion
 	pending     int                    // Go operations whose completions have not been run
-	waits       map[uint64]func() bool // the pending operations started by Host.GoWait, with their blocked functions
-	lastWait    uint64
+	waits       map[uint64]func() bool // the pending operations started by Host.GoWait, by number, with their blocked functions
+	lastOp      uint64                 // Go operations started, which numbers them
+	lastN       int                    // requests taken, which numbers them
+	cur         *request               // the innermost request being handled
 	awaiting    []ekuma.Value
 	rejections  []rejection
 	running     bool  // Run is active
 	runErr      error // first uncaught error while Run is active
 	cleanups    []func()
+	rec         *recorder // Config.Journal is set
 }
 
 func (s *sandbox) Poisoned() bool { return s.poisonErr.Load() != nil }
@@ -215,6 +239,9 @@ func (s *sandbox) Close() error {
 		s.endLife(ErrClosed)
 	})
 	<-s.exited
+	if s.rec != nil {
+		return s.rec.error()
+	}
 	return nil
 }
 
