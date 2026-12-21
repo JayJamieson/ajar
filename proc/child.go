@@ -10,8 +10,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/JayJamieson/ajar/sandbox"
@@ -46,6 +48,12 @@ type job struct {
 
 // serveChild is Main in a child: it returns the exit code.
 func serveChild(build Builder) int {
+	// A terminal's Ctrl-C, or a signal to the parent's process group, must
+	// leave the parent to shut down its sandboxes as it chooses. The child
+	// ends when its request pipe does, or on SIGKILL. Catching the signals,
+	// rather than ignoring them, leaves the defaults to processes the
+	// child starts.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	in, out := os.NewFile(3, "proc requests"), os.NewFile(4, "proc replies")
 	var ini toChild
 	if err := readFrame(in, &ini); err != nil || ini.Op != opInit {
