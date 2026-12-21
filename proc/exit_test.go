@@ -29,8 +29,10 @@ func TestOutOfMemoryLines(t *testing.T) {
 		`time=2026-12-21T19:44:15.807+13:00 level=INFO msg="ERROR: ThreadSanitizer failed to allocate 0x1000 bytes (errno: 12)"`: false,
 		"\tfatal error: runtime: out of memory":                            false,
 		"SIGSEGV: segmentation violation in runtime.(*spanQueue).tryDrain": true,
-		"SIGSEGV: segmentation violation in main.main":                     false,
-		"SIGSEGV: segmentation violation":                                  false,
+		// What the runtime throws instead once CL 867802 (go.dev/issue/82667) is in.
+		"fatal error: out of memory allocating GC span queue": true,
+		"SIGSEGV: segmentation violation in main.main":        false,
+		"SIGSEGV: segmentation violation":                     false,
 	} {
 		if got := outOfMemory(line); got != want {
 			t.Errorf("outOfMemory(%q) = %v, want %v", line, got, want)

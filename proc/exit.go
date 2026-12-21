@@ -96,7 +96,10 @@ func outOfMemory(line string) bool {
 		// Go 1.27's GC does not check the sysAlloc in newSpanSPMC
 		// (runtime/mgcmark_greenteagc.go), so when the limit refuses that
 		// memory the GC writes through a nil ring in tryDrain. Measured once
-		// in 48 deaths at a 64 MiB limit without -race.
+		// in 48 deaths at a 64 MiB limit without -race. Tracked as
+		// https://go.dev/issue/82667, fixed by CL 867802 for Go 1.29. Remove
+		// this case once ajar's minimum Go has the fix, which throws "fatal
+		// error: out of memory allocating GC span queue" instead.
 		return strings.HasSuffix(line, " in runtime.(*spanQueue).tryDrain")
 	}
 	return false
