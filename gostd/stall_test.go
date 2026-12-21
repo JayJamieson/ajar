@@ -210,3 +210,36 @@ func TestChannelWaitIsNotDetected(t *testing.T) {
 		t.Fatalf("recv on a channel nothing sends to: err = %v, want ErrDeadline", err)
 	}
 }
+
+// A wait whose context the script has just cancelled is ending, not stuck,
+// even before the cancellation reaches its goroutine.
+func TestCancelledWaitIsNotAStall(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newGo(t, gostd.Options{}, `
+		export async function run() {
+			for (let i = 0; i < 300; i++) {
+				const m = go.mutex(), ctx = go.context();
+				await m.lock();
+				const p = name(() => m.lock({ ctx }));
+				ctx.cancel();
+				const got = await p;
+				if (got !== "GoContextDone") return i + ": " + got;
+				m.free();
+				ctx.free();
+			}
+			return "ok";
+		}
+		export async function freed() {
+			for (let i = 0; i < 300; i++) {
+				const m = go.mutex();
+				await m.lock();
+				const p = name(() => m.lock());
+				m.free();
+				const got = await p;
+				if (got !== "GoCancelled") return i + ": " + got;
+			}
+			return "ok";
+		}
+	`)
+	expect(t, sb, map[string]string{"run": `"ok"`, "freed": `"ok"`})
+}

@@ -381,7 +381,16 @@ func (st *state) wait(hs []*handle, uctx *Context, blocked func() bool, block fu
 	if blocked == nil || (uctx != nil && uctx.external) || slices.ContainsFunc(hs, func(h *handle) bool { return h.acct == nil }) {
 		return st.h.Go(work)
 	}
-	return st.h.GoWait(work, func() bool { return !done.Load() && blocked() })
+	// A wait whose handle or context has just ended is about to return,
+	// even if its goroutine has not seen it yet: the cancellation reaches the
+	// goroutine through context.AfterFunc, on another goroutine.
+	ending := func() bool {
+		if uctx != nil && uctx.ctx.Err() != nil {
+			return true
+		}
+		return slices.ContainsFunc(hs, func(h *handle) bool { return h.ctx.Err() != nil })
+	}
+	return st.h.GoWait(work, func() bool { return !done.Load() && !ending() && blocked() })
 }
 
 // opContext ends when base (the sandbox's root) ends, when any handle in hs
