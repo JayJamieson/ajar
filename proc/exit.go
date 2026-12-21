@@ -133,10 +133,10 @@ const maxLine = 4096
 type stderrTap struct {
 	w io.Writer
 
-	mu    sync.Mutex
-	line  []byte // the start of the current line, up to maxLine bytes
-	fatal string // the first fatal line, and for a signal " in " and the function that took it
-	frame bool   // fatal is a signal line still waiting for its function
+	mu     sync.Mutex
+	line   []byte // the start of the current line, up to maxLine bytes
+	fatal  string // the first fatal line, and for a signal " in " and the function that took it
+	needFn bool
 }
 
 func newStderrTap(w io.Writer) *stderrTap {
@@ -149,7 +149,7 @@ func newStderrTap(w io.Writer) *stderrTap {
 func (t *stderrTap) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for rest := p; len(rest) > 0 && (t.fatal == "" || t.frame); {
+	for rest := p; len(rest) > 0 && (t.fatal == "" || t.needFn); {
 		part, after, complete := bytes.Cut(rest, []byte("\n"))
 		t.line = append(t.line, part[:min(len(part), maxLine-len(t.line))]...)
 		if !complete {
@@ -157,12 +157,12 @@ func (t *stderrTap) Write(p []byte) (int, error) {
 		}
 		s := string(t.line)
 		switch {
-		case t.frame:
+		case t.needFn:
 			if fn, ok := faultingFrame(s); ok {
-				t.fatal, t.frame = t.fatal+" in "+fn, false
+				t.fatal, t.needFn = t.fatal+" in "+fn, false
 			}
 		case fatalLine(s):
-			t.fatal, t.frame = s, strings.HasPrefix(s, "SIGSEGV: ")
+			t.fatal, t.needFn = s, strings.HasPrefix(s, "SIGSEGV: ")
 		}
 		t.line, rest = t.line[:0], after
 	}
