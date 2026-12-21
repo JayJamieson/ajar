@@ -1,0 +1,45 @@
+---
+paths:
+  - "cli/**"
+  - "cmd/**"
+  - "source/**"
+  - ".github/**"
+---
+
+# cli and source
+
+## The AWS SDK stays in `cli`
+
+- Only `cli` imports the AWS SDK for Go v2. `source.S3` takes `S3Getter`, a one-method interface, so the library needs no SDK.
+- `source.TestLibraryGraphExcludesAWS` checks that `sandbox`, `clock`, `platform`, `platform/intl`, `host`, `gostd`, `source`, `limits` and `proc` stay free of it. Add any new library package to that list.
+- `go.mod` lists the SDK for every consumer, but only programs that import `cli` download and compile it.
+
+## Sources
+
+- `Dir` opens files with `os.OpenInRoot`, so neither `..` nor a symbolic link can escape the root. A specifier without an extension is rejected before the source is read.
+- An `S3Getter` must return an error that matches `fs.ErrNotExist` for a missing key. `S3`'s version is the ETag, or the content hash when there is none.
+- Only `Load`'s entry module is fetched off the owner goroutine. Every import is fetched on it, so a slow source stalls the sandbox. Recommend bundling to one file for remote sources, and keep `source.Source`, `source.S3` and the CLI's S3 config saying so.
+- An import that escapes the source root reaches Go as a `*sandbox.ScriptError` named `Error`. There is no sentinel for it yet.
+
+## ajar.json and S3 in the CLI
+
+- `ajar.json` is decoded with unknown fields disallowed. Without the file, the source is the directory, the entry is `main.js`, and tests are `**/*.test.js`.
+- The `"s3"` source takes `bucket`, `prefix`, `region`, `endpoint` and `pathStyle`. Credentials come from the standard AWS chain. The SDK's per-object debug line about missing checksums is turned off, because S3-compatible stores rarely send one.
+- `ajar check` links only the entry for an S3 source. `ajar test` needs a directory source, because a bucket prefix is not listed.
+- S3 tests use no network and no credentials. `cli/s3_test.go` runs against an `httptest` server through `offlineAWS(t)`, and the server checks that every request is SigV4-signed with the test key.
+
+## Commands
+
+- Exit codes are 0 on success, 1 for a failing script or test, and 2 for a usage error. `console.log`, `info` and `debug` go to stdout, and `warn` and `error` to stderr. The summaries of `ajar test` and `ajar check` go to stdout. `run`'s exit line and `call`'s timing go to stderr.
+- Every test file runs in its own sandbox with a fake clock at the Unix epoch and a fixed random seed. A test that poisons its sandbox gets the file's remaining tests run in a fresh one.
+- `advance(ms)` moves the fake clock to each pending timer's due time in turn, using `Host.NextTimer`, and yields with a zero-delay timer at each step. `{ after }` and `withTimeout` in `gostd` wait on the clock directly, so `advance` passes them in one jump.
+- The generated runner entry for a test file is versioned by its contents. The compile cache keys on name and version, so an unversioned entry once made the second file run the first file's tests.
+- `ajar:test/runner` is importable, so `Sandbox.Call` reaches a file's tests without a new `Sandbox` method.
+- Drive the CLI in tests through `cli.Run` with buffers. `cli/demo_test.go` has an `ajar(t, dir, opts, args...)` helper.
+- `ajar init` and `ajar repl` are not built.
+
+## tsc in CI
+
+- CI sets `AJAR_REQUIRE_TSC=1` and fetches TypeScript 7.1.2 through `npx`, so a missing `tsc` fails the type-check tests instead of skipping them. Locally they skip without Node.
+- `$AJAR_TSC` points the tests at a local `tsc`, for a machine without network. A set but broken `$AJAR_TSC` always fails.
+- The module has no `package.json` on purpose. Pinning through `npx` keeps a Node project out of the Go module.
