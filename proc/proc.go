@@ -82,6 +82,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/JayJamieson/ajar/internal/safelog"
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
@@ -116,6 +117,9 @@ type Options struct {
 	// under -race with 16 children starting at once).
 	StartTimeout time.Duration
 	// Log receives the child's console records. Nil means slog.Default().
+	// A record whose handler panics is dropped, and the first such panic
+	// is reported on os.Stderr; a Builder's Config.Log in the child is
+	// treated the same way, reporting to Stderr.
 	Log *slog.Logger
 	// Stderr receives the child's standard output and standard error. Nil
 	// discards them. In the child, Main points os.Stderr and the log
@@ -203,6 +207,9 @@ func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
+	// The child's records reach the handler on the parent's reader
+	// goroutine, where a panic would crash the program.
+	opts.Log = safelog.Logger(opts.Log)
 	argv0 := opts.Path
 	if opts.Path == "" {
 		exe, err := self()

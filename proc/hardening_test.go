@@ -6,6 +6,7 @@ package proc_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -669,4 +671,75 @@ func TestStartTimeout(t *testing.T) {
 			t.Error("New accepted a negative StartTimeout")
 		}
 	})
+}
+
+// TestPanickingLogHandler gives a child a log handler that panics on every
+// record, once in the parent's Options.Log, which handles the child's
+// console records, and once as the Builder's Config.Log in the child. The
+// records are dropped, the program keeps running, the sandbox is not
+// poisoned, and the panic is reported once.
+func TestPanickingLogHandler(t *testing.T) {
+	t.Run("parent", func(t *testing.T) {
+		leakcheck.Check(t)
+		report := captureStderr(t)
+		sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{Log: slog.New(panickyHandler{})})
+		sbtest.Load(t, sb, "main.js")
+		for range 3 {
+			if got := sbtest.Call(t, sb, "say", "hello"); got != `"hello"` {
+				t.Fatalf("say = %s", got)
+			}
+		}
+		if sb.Poisoned() {
+			t.Error("a panicking log handler poisoned the sandbox")
+		}
+		sb.Close()
+		if got := strings.Count(report(), "ajar: a log handler panicked"); got != 1 {
+			t.Errorf("%d reports of the panic on the parent's standard error; want 1", got)
+		}
+	})
+	t.Run("child", func(t *testing.T) {
+		leakcheck.Check(t)
+		var stderr syncBuffer
+		sb := newChild(t, params{Dir: writeScripts(t), PanicLog: true}, proc.Options{Stderr: &stderr})
+		sbtest.Load(t, sb, "main.js")
+		for range 3 {
+			if got := sbtest.Call(t, sb, "say", "hello"); got != `"hello"` {
+				t.Fatalf("say = %s", got)
+			}
+		}
+		if sb.Poisoned() {
+			t.Error("a panicking log handler poisoned the child sandbox")
+		}
+		sb.Close()
+		if got := strings.Count(stderr.String(), "ajar: a log handler panicked"); got != 1 {
+			t.Errorf("%d reports of the panic in the child's output; want 1:\n%s", got, stderr.String())
+		}
+	})
+}
+
+// captureStderr points os.Stderr at a pipe until the test ends, and returns
+// a function that restores it and returns what was written.
+func captureStderr(t *testing.T) func() string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := os.Stderr
+	os.Stderr = w
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() { buf.ReadFrom(r); close(done) }()
+	var once sync.Once
+	restore := func() string {
+		once.Do(func() {
+			os.Stderr = saved
+			w.Close()
+			<-done
+			r.Close()
+		})
+		return buf.String()
+	}
+	t.Cleanup(func() { restore() })
+	return restore
 }

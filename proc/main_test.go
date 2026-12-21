@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"runtime/metrics"
 	"strconv"
@@ -69,6 +70,7 @@ type params struct {
 	Corrupt  bool          `json:",omitempty"` // install corrupt(), which writes a bad frame header to the reply pipe
 	Hang     string        `json:",omitempty"` // the Builder writes its process id to this file and never returns
 	Nest     bool          `json:",omitempty"` // the Builder asks for a child sandbox built from the same params
+	PanicLog bool          `json:",omitempty"` // the Builder sets a Log whose handler panics on every record
 }
 
 func build(raw json.RawMessage) (sandbox.Config, error) {
@@ -101,8 +103,20 @@ func (p params) config() sandbox.Config {
 	if p.Corrupt {
 		globals = append(globals, corrupter)
 	}
-	return sandbox.Config{Source: source.Dir(p.Dir), Globals: globals, Limits: limits.Call{Deadline: p.Deadline}}
+	cfg := sandbox.Config{Source: source.Dir(p.Dir), Globals: globals, Limits: limits.Call{Deadline: p.Deadline}}
+	if p.PanicLog {
+		cfg.Log = slog.New(panickyHandler{})
+	}
+	return cfg
 }
+
+// panickyHandler panics on every record it is given.
+type panickyHandler struct{}
+
+func (panickyHandler) Enabled(context.Context, slog.Level) bool  { return true }
+func (panickyHandler) Handle(context.Context, slog.Record) error { panic("handler bug") }
+func (h panickyHandler) WithAttrs([]slog.Attr) slog.Handler      { return h }
+func (h panickyHandler) WithGroup(string) slog.Handler           { return h }
 
 // testModule's pid tells a test which process serves a sandbox.
 var testModule = host.NewModule("app:test").

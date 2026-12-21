@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 
 	"github.com/JayJamieson/ajar/clock"
+	"github.com/JayJamieson/ajar/internal/safelog"
 	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
@@ -40,7 +41,7 @@ type Config struct {
 	Source  source.Source // resolves the entry module and its imports
 	Globals []Installer   // run in order on the fresh VM; the sandbox installs nothing else (see platform.Core)
 	Limits  limits.Call
-	Log     *slog.Logger // console output; nil means slog.Default()
+	Log     *slog.Logger // console output; nil means slog.Default(). A record whose handler panics is dropped, and the first such panic is reported on os.Stderr.
 	Cache   *Cache       // compiled modules; nil means the process-wide cache
 	Name    string       // value of the "sandbox" attribute on console records; empty means an assigned id
 
@@ -162,6 +163,8 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
+	// A panicking handler must not poison the sandbox or crash the program.
+	cfg.Log = safelog.Logger(cfg.Log)
 	if cfg.Cache == nil {
 		cfg.Cache = defaultCache
 	}
