@@ -306,7 +306,7 @@ func (st *state) chanSend(_ context.Context, args []ekuma.Value) (any, error) {
 		}
 		return envEmpty, nil
 	}
-	return st.wait([]*handle{h}, uctx, func(ctx context.Context) string {
+	return st.wait([]*handle{h}, uctx, nil, func(ctx context.Context) string {
 		if err := v.send(ctx, x); err != nil {
 			acct.charge(0, -size)
 			return envError(err)
@@ -367,7 +367,7 @@ func (st *state) chanRecv(_ context.Context, args []ekuma.Value) (any, error) {
 	if x, ok, ready := v.tryRecv(); ready {
 		return env(x, ok), nil
 	}
-	return st.wait([]*handle{h}, uctx, func(ctx context.Context) string {
+	return st.wait([]*handle{h}, uctx, nil, func(ctx context.Context) string {
 		x, ok, err := v.recv(ctx)
 		if err != nil {
 			return envError(err)
@@ -484,8 +484,10 @@ func (st *state) lockAcquire(mode lockMode) native {
 			h.keep(func() { v.record(mode, n) }) // h is live: no JavaScript runs after it ends
 			return envEmpty, nil
 		}
-		return st.wait([]*handle{h}, uctx, func(ctx context.Context) string {
-			if err := v.w.acquire(ctx, n); err != nil {
+		op := &acquireOp{}
+		blocked := func() bool { return v.w.blocked(op, n) }
+		return st.wait([]*handle{h}, uctx, blocked, func(ctx context.Context) string {
+			if err := v.w.acquireOp(ctx, n, op); err != nil {
 				return envError(err)
 			}
 			if !h.keep(func() { v.record(mode, n) }) {
@@ -569,7 +571,8 @@ func (st *state) wgWait(_ context.Context, args []ekuma.Value) (any, error) {
 	if v.wg.isZero() {
 		return envEmpty, nil
 	}
-	return st.wait([]*handle{h}, uctx, func(ctx context.Context) string {
+	blocked := func() bool { return !v.wg.isZero() }
+	return st.wait([]*handle{h}, uctx, blocked, func(ctx context.Context) string {
 		if err := v.wg.Wait(ctx); err != nil {
 			return envError(err)
 		}
@@ -605,7 +608,15 @@ func (st *state) onceStart(_ context.Context, args []ekuma.Value) (any, error) {
 		return onceEnvelope(v.o), nil
 	default:
 	}
-	return st.wait([]*handle{h}, nil, func(ctx context.Context) string {
+	blocked := func() bool {
+		select {
+		case <-v.o.done:
+			return false
+		default:
+			return true
+		}
+	}
+	return st.wait([]*handle{h}, nil, blocked, func(ctx context.Context) string {
 		select {
 		case <-v.o.done:
 			return onceEnvelope(v.o)
@@ -643,7 +654,7 @@ func (st *state) newContext(_ context.Context, args []ekuma.Value) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	_, err = st.allocate(arg(args, 0), &contextView{c: NewContext(parent), local: true}, nil)
+	_, err = st.allocate(arg(args, 0), &contextView{c: newContext(parent, false), local: true}, nil)
 	return undefined, err
 }
 
@@ -668,7 +679,7 @@ func (st *state) ctxWithTimeout(_ context.Context, args []ekuma.Value) (any, err
 		return nil, err
 	}
 	d := millis(arg(args, 2).Float())
-	child := NewContext(v.c)
+	child := newContext(v.c, true) // a timeout can cancel it
 	ch, err := st.allocate(arg(args, 1), &contextView{c: child, local: true}, nil)
 	if err != nil {
 		child.Cancel()
@@ -700,7 +711,11 @@ func (st *state) ctxDone(_ context.Context, args []ekuma.Value) (any, error) {
 	if v.c.Err() != nil {
 		return envEmpty, nil
 	}
-	return st.wait([]*handle{h}, nil, func(ctx context.Context) string {
+	var blocked func() bool
+	if !v.c.external {
+		blocked = func() bool { return v.c.Err() == nil }
+	}
+	return st.wait([]*handle{h}, nil, blocked, func(ctx context.Context) string {
 		select {
 		case <-v.c.Done():
 		case <-ctx.Done():

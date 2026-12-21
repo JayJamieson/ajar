@@ -94,7 +94,9 @@ func (st *state) nSelect(ctx context.Context, args []ekuma.Value) (any, error) {
 			hs = append(hs, h)
 		}
 	}
-	return st.wait(hs, uctx, func(ctx context.Context) string { return st.runSelect(ctx, cases) }), nil
+	// Channel waits are not reported as blocked: a goroutine that has just
+	// received cannot be told from one still waiting (see docs/DECISIONS.md).
+	return st.wait(hs, uctx, nil, func(ctx context.Context) string { return st.runSelect(ctx, cases) }), nil
 }
 
 // runSelect waits for one case. It holds the send lock of every channel it

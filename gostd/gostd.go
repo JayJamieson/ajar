@@ -355,20 +355,33 @@ func (st *state) ctxArg(v ekuma.Value) (*Context, error) {
 
 // wait runs block on a goroutine and returns a promise of its envelope. The
 // block's context ends when any of hs ends, or when uctx is cancelled.
-func (st *state) wait(hs []*handle, uctx *Context, block func(ctx context.Context) string) ekuma.Value {
+//
+// blocked, if not nil, reports whether block can only wait for this
+// sandbox's JavaScript, which lets the sandbox report a self-deadlock as
+// ErrStalled. It is used only when nothing else could end the wait: every
+// handle in hs is sandbox-allocated, and uctx is nil or one only this
+// sandbox can cancel.
+func (st *state) wait(hs []*handle, uctx *Context, blocked func() bool, block func(ctx context.Context) string) ekuma.Value {
 	st.ops.Add(1)
 	for _, h := range hs {
 		h.ops.Add(1)
 	}
-	return st.h.Go(func(context.Context) (any, error) {
+	var done atomic.Bool
+	work := func(context.Context) (any, error) {
 		defer st.ops.Done()
 		for _, h := range hs {
 			defer h.ops.Done()
 		}
 		ctx, cancel := opContext(st.root, hs, uctx)
 		defer cancel()
-		return block(ctx), nil
-	})
+		env := block(ctx)
+		done.Store(true)
+		return env, nil
+	}
+	if blocked == nil || (uctx != nil && uctx.external) || slices.ContainsFunc(hs, func(h *handle) bool { return h.acct == nil }) {
+		return st.h.Go(work)
+	}
+	return st.h.GoWait(work, func() bool { return !done.Load() && blocked() })
 }
 
 // opContext ends when base (the sandbox's root) ends, when any handle in hs

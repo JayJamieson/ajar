@@ -25,7 +25,13 @@ type weighted struct {
 type waiter struct {
 	n     int64
 	ready chan struct{} // closed when the units are granted
+	op    *acquireOp
 }
+
+// acquireOp follows one acquire for a stall check: whether it has been
+// granted, is queued, or has failed. Its fields are guarded by weighted.mu,
+// so the check sees the same state the grant does.
+type acquireOp struct{ granted, queued, failed bool }
 
 var (
 	errTooLarge = errors.New("gostd: request exceeds the semaphore's size")
@@ -33,21 +39,29 @@ var (
 )
 
 func (s *weighted) acquire(ctx context.Context, n int64) error {
+	return s.acquireOp(ctx, n, &acquireOp{})
+}
+
+// acquireOp is acquire, recording its progress in op.
+func (s *weighted) acquireOp(ctx context.Context, n int64, op *acquireOp) error {
 	if n < 0 {
 		return errNegative
 	}
 	s.mu.Lock()
 	if n > s.size {
+		op.failed = true
 		s.mu.Unlock()
 		return errTooLarge
 	}
 	if s.size-s.cur >= n && s.waiters.Len() == 0 {
 		s.cur += n
+		op.granted = true
 		s.mu.Unlock()
 		return nil
 	}
-	w := &waiter{n: n, ready: make(chan struct{})}
+	w := &waiter{n: n, ready: make(chan struct{}), op: op}
 	elem := s.waiters.PushBack(w)
+	op.queued = true
 	s.mu.Unlock()
 
 	select {
@@ -57,6 +71,7 @@ func (s *weighted) acquire(ctx context.Context, n int64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	op.queued, op.granted, op.failed = false, false, true
 	select {
 	case <-w.ready:
 		// Granted just as ctx ended: give the units back.
@@ -70,6 +85,21 @@ func (s *weighted) acquire(ctx context.Context, n int64) error {
 		}
 	}
 	return context.Cause(ctx)
+}
+
+// blocked reports whether the acquire that op follows can only wait: it is
+// queued, or has not started and would queue. Only a release or a cancelled
+// waiter can change that.
+func (s *weighted) blocked(op *acquireOp, n int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case op.granted, op.failed:
+		return false
+	case op.queued:
+		return true
+	}
+	return n <= s.size && !(s.size-s.cur >= n && s.waiters.Len() == 0)
 }
 
 func (s *weighted) tryAcquire(n int64) bool {
@@ -126,6 +156,7 @@ func (s *weighted) grant() {
 		}
 		s.cur += w.n
 		s.waiters.Remove(front)
+		w.op.queued, w.op.granted = false, true
 		close(w.ready)
 	}
 }
@@ -383,6 +414,9 @@ func (o *Once) finish(v json.RawMessage, err error) {
 type Context struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
+	// external is set when something other than one sandbox's JavaScript
+	// can cancel the context: Go code, a timeout, or an ancestor with either.
+	external bool
 }
 
 // errCancelled is the cause of a Context cancelled through Cancel.
@@ -390,13 +424,17 @@ var errCancelled = errors.New("gostd: context cancelled")
 
 // NewContext returns a context that is cancelled when Cancel is called or
 // when parent is cancelled. A nil parent means none.
-func NewContext(parent *Context) *Context {
+func NewContext(parent *Context) *Context { return newContext(parent, true) }
+
+// newContext makes a child of parent, external if asked or if parent is.
+func newContext(parent *Context, external bool) *Context {
 	p := context.Background()
 	if parent != nil {
 		p = parent.ctx
+		external = external || parent.external
 	}
 	ctx, cancel := context.WithCancelCause(p)
-	return &Context{ctx: ctx, cancel: cancel}
+	return &Context{ctx: ctx, cancel: cancel, external: external}
 }
 
 // Cancel cancels the context and its children. Later calls do nothing.
