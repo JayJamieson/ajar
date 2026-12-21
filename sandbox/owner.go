@@ -158,6 +158,10 @@ func (s *sandbox) serve(r *request) error {
 
 // release drops everything the VM holds once the owner goroutine is done.
 func (s *sandbox) release() {
+	// Close closes s.closing before it ends s.life, so that a request it
+	// stops returns ErrClosed rather than poisoning the sandbox. The owner
+	// may get here in between, and cleanups must see Go work ended.
+	s.endLife(ErrClosed)
 	s.runCleanups()
 	switch {
 	case s.rec != nil:
