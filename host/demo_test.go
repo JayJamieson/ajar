@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+
+package host_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/JayJamieson/ajar/host"
+	"github.com/JayJamieson/ajar/internal/leakcheck"
+	"github.com/JayJamieson/ajar/internal/sbtest"
+	"github.com/JayJamieson/ajar/internal/tsctest"
+	"github.com/JayJamieson/ajar/sandbox"
+	"github.com/JayJamieson/ajar/source"
+)
+
+// sampleJS runs in the sandbox and is type-checked by tsc against the
+// generated declarations.
+const sampleJS = `// @ts-check
+import { distance, locate, earthRadiusKm } from "app:geo";
+import { HostError } from "ajar:host";
+
+/** @type {import("app:geo").Point} */
+const auckland = { lat: -36.85, lon: 174.76 };
+
+/**
+ * Whole kilometres from Auckland to a named place, or the lookup's error code.
+ * @param {string} name
+ * @returns {Promise<number | string>}
+ */
+export async function fromAuckland(name) {
+	try {
+		const there = await locate(name);
+		return Math.round(await distance({ A: auckland, B: there }));
+	} catch (e) {
+		if (e instanceof HostError) return e.code;
+		throw e;
+	}
+}
+
+/** @returns {number} */
+export function radius() {
+	return earthRadiusKm;
+}
+`
+
+func TestTypedBindingFromJS(t *testing.T) {
+	leakcheck.Check(t)
+	dir := sbtest.WriteDir(t, map[string]string{"sample.js": sampleJS})
+	sb := sbtest.New(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{geoModule()}})
+	sbtest.Load(t, sb, "sample.js")
+	if got := sbtest.Call(t, sb, "fromAuckland", "wellington"); got != "494" {
+		t.Errorf("fromAuckland(wellington) = %s, want 494", got)
+	}
+	if got := sbtest.Call(t, sb, "fromAuckland", "atlantis"); got != `"ERR_NOT_FOUND"` {
+		t.Errorf("fromAuckland(atlantis) = %s, want the Go error's code", got)
+	}
+	if got := sbtest.Call(t, sb, "radius"); got != "6371" {
+		t.Errorf("radius() = %s", got)
+	}
+	if sb.Poisoned() {
+		t.Fatal("poisoned")
+	}
+}
+
+// The generated .d.ts type-checks against the sample script, and a copy with
+// a wrong argument type does not.
+func TestSampleDTSTypeChecks(t *testing.T) {
+	tsc := tsctest.Find(t)
+	dts := geoModule().DTS() + "\n" + LibAndShapes()
+
+	t.Run("sample passes", func(t *testing.T) {
+		if out, err := tsctest.Check(t, tsc, map[string]string{"modules.d.ts": dts, "sample.js": sampleJS}); err != nil {
+			t.Fatalf("tsc rejected the sample: %v\n%s", err, out)
+		}
+	})
+	t.Run("wrong argument type fails", func(t *testing.T) {
+		broken := strings.Replace(sampleJS, "distance({ A: auckland, B: there })", "distance({ A: auckland, B: name })", 1)
+		if broken == sampleJS {
+			t.Fatal("the sample changed; update the broken copy")
+		}
+		out, err := tsctest.Check(t, tsc, map[string]string{"modules.d.ts": dts, "sample.js": broken})
+		if err == nil {
+			t.Fatalf("tsc accepted a string where a Point is required:\n%s", out)
+		}
+		if !strings.Contains(out, "sample.js") || !strings.Contains(out, "not assignable") {
+			t.Fatalf("tsc failed for another reason: %v\n%s", err, out)
+		}
+	})
+}
+
+// LibAndShapes adds ajar:host and the shapes module, so tsc also checks that
+// every construct DTS can produce is valid TypeScript.
+func LibAndShapes() string {
+	return host.LibDTS() + "\n" + shapesModule().DTS()
+}

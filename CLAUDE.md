@@ -1,29 +1,25 @@
-# ajar: primitives for running JavaScript on Ekuma from Go
+# ajar
 
-Read `docs/DESIGN.md` first. It is the plan, and this file only says how to work on it.
+ajar is a Go library for running JavaScript on Ekuma, a pure-Go engine, plus the `ajar` CLI. It supplies what Ekuma lacks: an event loop, web globals, typed host modules, Go primitives for scripts, module sources, limits, child-process sandboxes, and record and replay. It is not an actor system, request server or storage layer. Consumers build those, and `examples/` shows how.
 
-## What this is
-A Go library of primitives (sandbox, platform globals, typed host bindings, `gostd` Go primitives for JS, source loading, limits) plus a small CLI. It is NOT an actor system, request server or storage layer. Consumers build those; `examples/` shows how. Do not add a kernel, store, scheduler or pool to the library.
-
-## Ground rules
-- Stock Ekuma only (`github.com/hajimehoshi/ekuma`). Never fork, vendor-patch or import `internal/` packages. Use only its public API.
-- Ekuma needs Go 1.27. Pin it to one commit in `go.mod` and record the commit in `docs/ekuma-pin.md`.
-- The design doc's Ekuma API claims come from reading source, not from compiling. Treat every signature as unverified until the code builds. If reality disagrees with the doc, trust reality, fix the code, and write the correction into `docs/DECISIONS.md` (one line each).
-- Every file starts with an SPDX header (`// SPDX-License-Identifier: MIT` unless the owner changes the licence).
-- Standard library plus Ekuma only for core packages. Ask before adding any other dependency.
-- Never block the VM goroutine. Every blocking operation is a promise that a separate goroutine completes through the sandbox's completions channel.
-- All Go primitives exposed to JS must be released on `Close` and when the sandbox is poisoned: no leaked goroutines, locks or permits. Add a goroutine-leak check to the tests.
+Read `ARCHITECTURE.md` for the layers, the call path and the sandbox lifecycle. Files in `.claude/rules/` load area-specific facts when you work on matching paths.
 
 ## Commands
+
+ajar needs Go 1.27. If `go version` shows an older Go, put 1.27 first on `PATH`. On the owner's machine that is `export PATH=$HOME/.local/go/bin:$PATH`.
+
 - Build and vet: `go build ./... && go vet ./...`
-- Test: `go test -race -p 2 ./...`
-- Keep parallelism low (2 cores) when running Ekuma itself.
+- Test: `go test -race -p 2 ./...`. Keep parallelism at `-p 2`.
+- Require the TypeScript checks: `AJAR_REQUIRE_TSC=1 go test -race -p 2 ./...`. Without it, the `tsc` tests skip when Node is missing. CI sets it. `AJAR_TSC=/path/to/tsc` uses a local compiler instead of `npx`.
+- Run the CLI: `go run ./cmd/ajar -C <dir> <command>`.
 
-## Workflow
-- Work one milestone at a time, in order (M0 to M5 in the design). Stop at the end of each milestone, show its demo criterion passing, and wait for review.
-- Start with `docs/M0.md`. Do not start M1 until M0's report is reviewed.
+## Ground rules
+
+- Use stock Ekuma through its public API only. Never fork or patch it, and never import its `internal/` packages.
+- Never block a sandbox's owner goroutine. Every blocking operation is a promise that a separate goroutine settles through `Host.Go` or `Host.GoWait`.
+- Release everything on `Close` and when a sandbox is poisoned. No goroutine, lock, permit or child process may outlive it.
+- Every test that starts a sandbox calls `leakcheck.Check(t)` first, before registering cleanups that close sandboxes. Such tests must not run in parallel.
+- Every Go, JavaScript and YAML file starts with an SPDX header, `SPDX-License-Identifier: MIT` in that file's comment syntax. ajar's own Markdown files have none.
+- Dependencies are the standard library, Ekuma, `golang.org/x/net` and `golang.org/x/text`, and the AWS SDK for Go v2 in `cli` only. Ask before adding any other.
+- Library modules use the `ajar:` prefix. Consumer host modules use another prefix, `app:` by convention.
 - Prefer small commits, one concern each. Do not commit generated files or build output.
-- Contract decisions are in the design's Contracts section. Do not change one silently: propose the change in `docs/DECISIONS.md` and keep going with the existing decision unless told otherwise.
-
-## Naming
-The library is `ajar` ("AJAR Just Adds Runtime"), module path `github.com/JayJamieson/ajar`, CLI `ajar`, library host-module prefix `ajar:`, config file `ajar.json`. Its availability was checked only against GitHub repo names. Before the first release, check pkg.go.dev and npm.
