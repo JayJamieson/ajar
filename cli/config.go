@@ -17,7 +17,6 @@ import (
 
 	"github.com/JayJamieson/ajar/gostd"
 	"github.com/JayJamieson/ajar/limits"
-	"github.com/JayJamieson/ajar/source"
 )
 
 // ConfigFile is the project file the CLI reads from its working directory.
@@ -87,12 +86,9 @@ func (c *config) sourceDir() string {
 	return filepath.Join(c.dir, c.Source.Dir)
 }
 
-func (c *config) source() (source.Source, error) {
-	if c.Source.S3 != nil {
-		return nil, errors.New(`ajar.json: an "s3" source needs an S3 client, which this binary does not include`)
-	}
-	return source.Dir(c.sourceDir()), nil
-}
+// isS3 reports whether the source is an S3 bucket, which cannot be listed
+// for test files.
+func (c *config) isS3() bool { return c.Source.S3 != nil }
 
 func (c *config) limits() limits.Call {
 	return limits.Call{

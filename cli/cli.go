@@ -31,6 +31,7 @@ import (
 	"github.com/JayJamieson/ajar/host"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
+	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
 )
 
@@ -125,6 +126,25 @@ type command struct {
 	cfg            *config
 	opts           *options
 	stdout, stderr io.Writer
+	src            source.Source // built once by source
+}
+
+// source returns the configured source, building it on first use: an S3
+// source loads the AWS credential chain once per command.
+func (c *command) source() (source.Source, error) {
+	if c.src != nil {
+		return c.src, nil
+	}
+	if c.cfg.isS3() {
+		src, err := newS3Source(c.ctx, c.cfg.Source.S3)
+		if err != nil {
+			return nil, err
+		}
+		c.src = src
+	} else {
+		c.src = source.Dir(c.cfg.sourceDir())
+	}
+	return c.src, nil
 }
 
 func (c *command) fail(err error) int {
@@ -141,7 +161,7 @@ func (c *command) usageError(msg string) int {
 // "ajar:go" with the configured limits, the binary's host modules, then
 // extra, which may replace fields of the config first.
 func (c *command) newSandbox(edit func(*sandbox.Config), extra ...sandbox.Installer) (sandbox.Sandbox, error) {
-	src, err := c.cfg.source()
+	src, err := c.source()
 	if err != nil {
 		return nil, err
 	}
@@ -230,12 +250,18 @@ func (c *command) check(args []string) int {
 	if len(args) != 0 {
 		return c.usageError("check takes no arguments")
 	}
-	files, err := c.cfg.testFiles()
-	if err != nil {
-		return c.fail(err)
-	}
-	if _, err := os.Stat(filepath.Join(c.cfg.sourceDir(), filepath.FromSlash(c.cfg.Entry))); err == nil {
-		files = append([]string{c.cfg.Entry}, files...)
+	var files []string
+	if c.cfg.isS3() {
+		files = []string{c.cfg.Entry} // a bucket cannot be listed for test files
+	} else {
+		tests, err := c.cfg.testFiles()
+		if err != nil {
+			return c.fail(err)
+		}
+		if _, err := os.Stat(filepath.Join(c.cfg.sourceDir(), filepath.FromSlash(c.cfg.Entry))); err == nil {
+			files = append(files, c.cfg.Entry)
+		}
+		files = append(files, tests...)
 	}
 	failed := 0
 	for _, f := range files {

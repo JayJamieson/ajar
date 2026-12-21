@@ -51,6 +51,9 @@ func (c *command) test(args []string) int {
 	if len(args) != 0 {
 		return c.usageError("test takes no arguments")
 	}
+	if c.cfg.isS3() {
+		return c.fail(errors.New("ajar test lists test files in a directory source; an s3 source cannot be listed"))
+	}
 	files, err := c.cfg.testFiles()
 	if err != nil {
 		return c.fail(err)
