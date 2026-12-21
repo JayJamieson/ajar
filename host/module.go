@@ -16,8 +16,11 @@
 // own goroutine with the context of the JavaScript call that made it, which
 // carries that call's deadline and values and ends when the call ends. A Go
 // error rejects the promise with a HostError (exported by the library module
-// "ajar:host") whose code comes from an optional Code() string method found
-// with errors.As, or is "ERR_HOST". A panic poisons the sandbox.
+// "ajar:host"). If the error, or one it wraps, has a Code() string method
+// (found with errors.As), the HostError has that code and the error's full
+// text as its message. Otherwise its code is "ERR_HOST" and its message is
+// "host function failed", so internal details stay in Go. A panic poisons the
+// sandbox.
 package host
 
 import (
@@ -208,6 +211,9 @@ func goCall(h sandbox.Host, b *Binding) ekuma.Func {
 	}
 }
 
+// genericHostMessage replaces the text of a Go error that has no Code.
+const genericHostMessage = "host function failed"
+
 // codedError is a Go error that names its HostError code.
 type codedError interface {
 	error
@@ -228,11 +234,13 @@ func envelope(out []byte, err error) string {
 		Message string `json:"message"`
 		Code    string `json:"code,omitempty"`
 	}
-	e := jsError{Name: "HostError", Message: err.Error(), Code: "ERR_HOST"}
+	// Only an error that names its code is meant for JavaScript; any other
+	// error's text may carry internal details such as paths, so it stays in Go.
+	e := jsError{Name: "HostError", Message: genericHostMessage, Code: "ERR_HOST"}
 	if ae, ok := errors.AsType[*argError](err); ok {
 		e = jsError{Name: "TypeError", Message: argMessage(ae.err)}
 	} else if c, ok := errors.AsType[codedError](err); ok && c.Code() != "" {
-		e.Code = c.Code()
+		e.Message, e.Code = err.Error(), c.Code()
 	}
 	data, mErr := marshal(struct {
 		E jsError `json:"e"`

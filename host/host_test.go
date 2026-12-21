@@ -55,7 +55,7 @@ func geoModule() *host.Module {
 			return Point{Lat: -41.29, Lon: 174.78}, nil
 		})).
 		Func("plain", host.Fn(func(context.Context, struct{}) (struct{}, error) {
-			return struct{}{}, errors.New("plain failure")
+			return struct{}{}, errors.New("open /srv/secret/config.yaml: permission denied")
 		})).
 		Const("earthRadiusKm", 6371)
 }
@@ -97,7 +97,7 @@ func TestModuleFunctionsConstantsAndErrors(t *testing.T) {
 		t.Errorf("radius() = %s", got)
 	}
 	want := `["HostError|true|ERR_NOT_FOUND|lookup failed: no place called atlantis",` +
-		`"HostError|true|ERR_HOST|plain failure",` +
+		`"HostError|true|ERR_HOST|host function failed",` +
 		`"TypeError|false||invalid argument: expected Go string, got JSON number",` +
 		`"TypeError|false||locate takes one argument",` +
 		`"TypeError|false||invalid argument at /A/lat: expected Go float64, got JSON string"]`
