@@ -112,11 +112,25 @@ func (c *command) repl(args []string) int {
 	if len(args) != 0 {
 		return c.usageError("repl takes no arguments")
 	}
-	var mu sync.Mutex
-	c.stdout, c.stderr = &syncWriter{mu: &mu, w: c.stdout}, &syncWriter{mu: &mu, w: c.stderr}
 	in := c.opts.stdin
 	if in == nil {
 		in = os.Stdin
+	}
+	var lr lineReader
+	var mu sync.Mutex
+	if f := terminalOf(in, c.stdout); f != nil {
+		tr := newTTYReader(f, c.stdout)
+		defer tr.close()
+		lr, c.stdout = tr, tr
+		if isTerminal(c.stderr) {
+			c.stderr = tr
+		} else {
+			c.stderr = &syncWriter{mu: &mu, w: c.stderr}
+		}
+		fmt.Fprintln(c.stdout, "ajar repl. Ctrl-C stops an evaluation or clears the line, Ctrl-D exits.")
+	} else {
+		lr = plainReader{bufio.NewReader(in)}
+		c.stdout, c.stderr = &syncWriter{mu: &mu, w: c.stdout}, &syncWriter{mu: &mu, w: c.stderr}
 	}
 	r := &repl{command: c}
 	if err := r.open(); err != nil {
@@ -126,7 +140,7 @@ func (c *command) repl(args []string) int {
 		r.stopRun()
 		r.sb.Close()
 	}()
-	reqs, lines := readLines(plainReader{bufio.NewReader(in)})
+	reqs, lines := readLines(lr)
 	defer close(reqs)
 	pending, reading := "", false
 	for {

@@ -20,6 +20,6 @@ ajar needs Go 1.27. If `go version` shows an older Go, put 1.27 first on `PATH`.
 - Release everything on `Close` and when a sandbox is poisoned. No goroutine, lock, permit or child process may outlive it.
 - Every test that starts a sandbox calls `leakcheck.Check(t)` first, before registering cleanups that close sandboxes. Such tests must not run in parallel.
 - Every Go, JavaScript and YAML file starts with an SPDX header, `SPDX-License-Identifier: MIT` in that file's comment syntax. ajar's own Markdown files have none.
-- Dependencies are the standard library, Ekuma, `golang.org/x/net` and `golang.org/x/text`, and the AWS SDK for Go v2 in `cli` only. Ask before adding any other.
+- Dependencies are the standard library, Ekuma, `golang.org/x/net` and `golang.org/x/text`, and, in `cli` only, the AWS SDK for Go v2 and `golang.org/x/term`. Ask before adding any other.
 - Library modules use the `ajar:` prefix. Consumer host modules use another prefix, `app:` by convention.
 - Prefer small commits, one concern each. Do not commit generated files or build output.
