@@ -287,14 +287,14 @@ func (c *child) forget(id uint64) {
 // cancel tells the child that request id's context has ended. For a Load or
 // Call it also arms a kill, Grace from now, in case the child cannot stop.
 func (c *child) cancel(id uint64, op string, ctx context.Context) {
+	cause := context.Cause(ctx)
+	if errors.Is(cause, context.DeadlineExceeded) {
+		cause = sandbox.ErrDeadline
+	}
 	if op != opRun {
-		cause := context.Cause(ctx)
-		if errors.Is(cause, context.DeadlineExceeded) {
-			cause = sandbox.ErrDeadline
-		}
 		c.armKill(id, c.opts.Grace, &killed{cause: cause, grace: c.opts.Grace})
 	}
-	b, _ := marshalFrame(toChild{Op: opCancel, ID: id})
+	b, _ := marshalFrame(toChild{Op: opCancel, ID: id, Cause: cut(cause.Error())})
 	select {
 	case c.send <- b:
 	case <-c.stop:

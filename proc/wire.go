@@ -38,7 +38,7 @@ import (
 //	{"op":"call","id":2,"fn":"tick",         {"op":"done","id":2} + {"n":1}
 //	 "args":[8]} + {"dt":16}                 {"op":"done","id":2,"err":{…}}
 //	{"op":"run","id":3}                      {"op":"log"} + {"time":…,"level":"INFO",
-//	{"op":"cancel","id":2}                    "msg":"hi","sandbox":"acme"}
+//	{"op":"cancel","id":2,"cause":"…"}        "msg":"hi","sandbox":"acme"}
 //	end of file: Close
 //
 // The child serves load and call frames one at a time in the order they
@@ -80,6 +80,9 @@ type toChild struct {
 	Entry string `json:"entry,omitempty"`
 	Fn    string `json:"fn,omitempty"`
 	Args  []int  `json:"args,omitempty"` // the length of each argument in the payload
+
+	// cancel: the text of the caller's cause
+	Cause string `json:"cause,omitempty"`
 
 	// load, call, run: the time left before the caller's context deadline,
 	// when it has one. The child ends the request then with its own timer, so
@@ -159,10 +162,19 @@ func cut(s string) string {
 
 // parentContext is the cause the child gives a request's context when the
 // parent's context for it ended: by the Within timer or a cancel frame. Only
-// the parent knows the real cause, so encodeError sends the request's id.
-type parentContext struct{ id uint64 }
+// the parent holds the real cause, so encodeError sends the request's id;
+// the child has only its text.
+type parentContext struct {
+	id   uint64
+	text string // the caller's cause, as the parent named it, for the child's own records
+}
 
-func (e *parentContext) Error() string { return "proc: the caller's context ended" }
+func (e *parentContext) Error() string {
+	if e.text != "" {
+		return e.text
+	}
+	return "proc: the caller's context ended"
+}
 
 // encodeError classifies an error from the child's sandbox. Its texts are
 // cut to maxText, and a *sandbox.ScriptError's text is not sent apart from

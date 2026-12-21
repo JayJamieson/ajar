@@ -511,3 +511,46 @@ func TestScriptCannotForgeTheMemoryClassification(t *testing.T) {
 		})
 	}
 }
+
+// The child's "sandbox poisoned" record names the caller's cause, as an
+// in-process sandbox's does: the cause a cancelled context carries, and
+// sandbox.ErrDeadline for a context deadline.
+func TestPoisonedRecordNamesTheCause(t *testing.T) {
+	dir := writeScripts(t)
+	for _, tc := range []struct {
+		name string
+		ctx  func() (context.Context, context.CancelFunc)
+		want string
+	}{
+		{"cancelled", func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			timer := time.AfterFunc(50*time.Millisecond, func() { cancel(errors.New("the caller gave up")) })
+			return ctx, func() { timer.Stop(); cancel(nil) }
+		}, "the caller gave up"},
+		{"deadline", func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 50*time.Millisecond)
+		}, "sandbox: deadline exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leakcheck.Check(t)
+			var buf syncBuffer
+			sb := newChild(t, params{Dir: dir}, proc.Options{Log: slog.New(slog.NewJSONHandler(&buf, nil))})
+			sbtest.Load(t, sb, "main.js")
+			ctx, cancel := tc.ctx()
+			defer cancel()
+			if _, err := sb.Call(ctx, "sleepy", sbtest.Args(t, 3_600_000)...); !errors.Is(err, sandbox.ErrPoisoned) {
+				t.Fatalf("err = %v, want ErrPoisoned", err)
+			}
+			sb.Close()
+			var rec struct{ Msg, Cause string }
+			for line := range strings.Lines(buf.String()) {
+				if json.Unmarshal([]byte(line), &rec); rec.Msg == "sandbox poisoned" {
+					break
+				}
+			}
+			if rec.Cause != tc.want {
+				t.Errorf("the poisoned record's cause = %q, want %q\n%s", rec.Cause, tc.want, &buf)
+			}
+		})
+	}
+}

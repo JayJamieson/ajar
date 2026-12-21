@@ -151,7 +151,7 @@ func (s *server) read(in io.Reader) {
 			j := s.jobs[f.ID]
 			s.mu.Unlock()
 			if j != nil {
-				j.cancel(&parentContext{id: f.ID})
+				j.cancel(&parentContext{id: f.ID, text: f.Cause})
 			}
 		}
 	}
@@ -166,7 +166,7 @@ func (s *server) enqueue(f toChild, args []json.RawMessage) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	stopDeadline := context.CancelFunc(func() {})
 	if f.Within > 0 {
-		ctx, stopDeadline = context.WithDeadlineCause(ctx, time.Now().Add(f.Within), &parentContext{id: f.ID})
+		ctx, stopDeadline = context.WithDeadlineCause(ctx, time.Now().Add(f.Within), &parentContext{id: f.ID, text: sandbox.ErrDeadline.Error()})
 	}
 	j.ctx, j.cancel = ctx, cancel
 	stopWatch := context.AfterFunc(ctx, func() { s.dropQueued(j) })
