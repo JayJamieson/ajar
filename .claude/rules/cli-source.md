@@ -31,7 +31,7 @@ paths:
 
 ## Commands
 
-- Exit codes are 0 on success, 1 for a failing script or test, and 2 for a usage error. `console.log`, `info` and `debug` go to stdout, and `warn` and `error` to stderr. The summaries of `ajar test` and `ajar check` go to stdout. `run`'s exit line and `call`'s timing go to stderr.
+- Exit codes are 0 on success, 1 for a failing script or test, and 2 for a usage error. `ajar repl` exits 0 at the end of its input, whatever its entries did. `console.log`, `info` and `debug` go to stdout, and `warn` and `error` to stderr. The summaries of `ajar test` and `ajar check` go to stdout. `run`'s exit line and `call`'s timing go to stderr.
 - `ajar run` loads `ajar-run.js`, a generated module that imports the entry and calls the entry function once `Run` starts. Make no `Load` or `Call` between that `Load` and `Run`. Both fire due timers, and a timer that throws outside `Run` is only logged, so the command exited 0 for a script that fails today (`TestRun`'s `throws.js`).
 - Under `ajar run`, the entry is an import of `ajar-run.js`, so it is fetched on the owner goroutine. Nothing has run yet then, so no timer waits on the fetch.
 - The entry function waits on a `Host.GoWait` promise that the CLI releases after `Load`. Without it, a step inside `Load`, after an entry's top-level await, could start the function under `Load`'s deadline. A mutation without the gate did not fail in 60 runs, so the gate rests on that reasoning, not on a failing test. `blocked` reports true until the release, so a stalled top-level await still returns `ErrStalled`.
@@ -41,7 +41,16 @@ paths:
 - The generated runner entry for a test file is versioned by its contents. The compile cache keys on name and version, so an unversioned entry once made the second file run the first file's tests.
 - `ajar:test/runner` is importable, so `Sandbox.Call` reaches a file's tests without a new `Sandbox` method.
 - Drive the CLI in tests through `cli.Run` with buffers. `cli/examples_test.go` has an `ajar(t, dir, opts, args...)` helper.
-- `ajar init` and `ajar repl` are not built.
+
+## init and repl
+
+- `ajar init` creates each file with `O_CREATE|O_EXCL` and never overwrites one. A kept `ajar.json` whose entry is not `main.js` gets a note. The scaffold's `main.js` exports `main(args)` and does nothing at import, so `ajar run -- name` shows the entry function and a test may import it. Its file list for `types/` is `options.typeFiles`, shared with `ajar types`. `TestInitThenTestAndRun` keeps `init` then `test` passing, and `TestInitTypeChecks` runs `tsc -p jsconfig.json` on the scaffold.
+- `ajar repl` runs each entry as a sloppy direct `eval` inside the continuation the previous entry left (`replCode` in `cli/repl.go`). The root comes from an indirect `eval`, because module code is strict. The names `__ajar_keep` and `__ajar_src` are visible to user code.
+- At most one background `Run` is active. It starts after each entry, and again after it ends with an uncaught error, which the sandbox has already logged.
+- `Main` passes interrupts to `Run` as a channel (`withInterrupts`). Every command but `repl` ends at the first one. `repl` takes each one: during an evaluation it cancels the `Call` and the background `Run`, and at the prompt it clears the pending input.
+- On a terminal, `repl` reads through `x/term`'s `Terminal`, raw only while a line is read, so Ctrl-C during an evaluation raises SIGINT. `ReadLine` returns `io.EOF` for both Ctrl-C and Ctrl-D, and a count of the Ctrl-C bytes read tells them apart. Output goes through the `Terminal`, which redraws the prompt.
+- Prompts and the banner appear only on a terminal. Piped input is read as plain lines, so tests drive `repl` through `withStdin` from package `cli`.
+- The goroutine that reads stdin may stay blocked on `os.Stdin` after the command ends, until the process exits. Tests use readers that reach EOF.
 
 ## tsc in CI
 

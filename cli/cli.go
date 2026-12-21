@@ -7,8 +7,8 @@
 //		cli.Main(cli.WithModules(geo, storage))
 //	}
 //
-// Every sandbox the commands create installs the platform globals, "ajar:go"
-// and the host modules given to WithModules. The project's ajar.json, read
+// Every sandbox the commands create, ajar repl's included, installs the
+// platform globals, "ajar:go" and the host modules given to WithModules. The project's ajar.json, read
 // from the working directory or the directory given with -C, sets the
 // source, the entry module and function, the limits and which files are
 // tests.

@@ -233,15 +233,19 @@ A child costs a process. On linux/amd64 a small one measured 9 to 17 ms to start
 
 | Command | What it does |
 | --- | --- |
+| `ajar init` | Write `ajar.json`, `main.js`, a module with a test, `jsconfig.json` and the types. Keep any file that exists. |
 | `ajar run [-export fn] [entry] [-- args...]` | Load the entry, call its entry function with `args`, and run until nothing is pending. Exit 1 on an uncaught error. |
 | `ajar call <file> <fn> [json args]` | Call one export and print its JSON result. The arguments are a JSON array. |
 | `ajar check` | Parse the entry and test files and resolve their imports, without running anything. |
 | `ajar types [-o dir]` | Write `.d.ts` files for the globals and every module in the binary. |
 | `ajar test` | Run `**/*.test.js` files, each in a new sandbox with a fake clock and a fixed random seed. |
+| `ajar repl` | Evaluate JavaScript at a prompt, in a sandbox built as for `ajar run`. |
 
 `ajar.json` in the working directory, or in `-C dir`, sets the source (`dir` or `s3`), the entry, `run.export`, `limits`, `gostd` limits and `test.include`.
 
 The entry function of `ajar run` is `-export`, else `run.export`, else `main`. It gets the arguments after `--` as an array of strings. An entry without `main` runs as a plain module, and a name given explicitly that is not an exported function is a usage error. `ajar run` loads a generated module, `ajar-run.js`, which imports the entry and hands the function to `ajar:run`. The function starts in a step of `Run`, after a `Host.GoWait` promise that the CLI releases once `Load` returns. So it is bounded like `Run`, by the command's context and Ctrl-C, with no per-call deadline or budget, and no request comes between `Load` and `Run` to fire the entry's timers outside `Run`. After it settles, the loop runs until nothing is pending. A throw or rejection exits 1. A returned integer from 0 to 255 is the exit status, and any other value is ignored. Test files import `test`, `advance`, `assert` and `assertEqual` from `ajar:test`. `advance(ms)` moves the fake clock to each due timer in turn, so a 10-second interval fires six times in `advance(60_000)`.
+
+`ajar repl` loads a generated entry module whose `evaluate` export runs each entry through `Sandbox.Call`, so `limits.deadlineMs` applies to every entry. A script that declares a top-level `let` or `const` again throws a `SyntaxError`, and rewriting declarations would need a JavaScript parser. Instead each entry runs as a sloppy direct `eval` inside a continuation that the previous entry created. Each entry gets a new lexical scope nested in the last one, so a second `let x` shadows the first, earlier bindings stay visible, `const` stays immutable, and `var` and functions persist through the chain. A function defined before a redeclaration keeps seeing the old binding, unlike the Chrome console. A returned promise is awaited before its result is printed. Between entries, one background `Run` fires timers. An interrupt during an evaluation stops it, which poisons the sandbox. A poisoned sandbox is replaced, and the REPL says that earlier definitions are gone. On a terminal, `golang.org/x/term` gives line editing and history. Piped input gets no prompt, so stdout holds only results and console output.
 
 A consumer who needs their own host modules in the CLI builds their own binary:
 
