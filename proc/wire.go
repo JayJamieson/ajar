@@ -18,16 +18,13 @@ import (
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
-// The wire protocol. The parent writes frames to the child's fd 3 and reads
-// the child's frames from its fd 4, so stdout and stderr stay free for the
-// program's own output. A frame is two 4-byte big-endian lengths, then that
-// many bytes of JSON and that many bytes of payload. The payload is the
-// consumer's or the script's own bytes, passed through unchanged: the init
-// frame's Params, a call's arguments one after another, a done frame's
-// result, or a log frame's record. The reader checks the lengths before it
-// allocates, and allocates a frame once, so a child cannot make the parent
-// allocate more than maxFrame for one frame: a longer frame is a protocol
-// error, and the parent kills the child.
+// The parent writes frames to the child's fd 3 and reads the child's frames
+// from its fd 4, so stdout and stderr stay free for the program's own
+// output. A frame is two 4-byte big-endian lengths, then that many bytes of
+// JSON and that many bytes of payload. The payload is the consumer's or the
+// script's own bytes, passed through unchanged: the init frame's Params, a
+// call's arguments one after another, a done frame's result, or a log
+// frame's record.
 //
 //	parent -> child                          child -> parent
 //	{"op":"init","name":…,                   {"op":"hello"}                 Main has started
@@ -40,12 +37,9 @@ import (
 //	{"op":"run","id":3}                      {"op":"log"} + {"time":…,"level":"INFO",
 //	{"op":"cancel","id":2,"cause":"…"}        "msg":"hi","sandbox":"acme"}
 //	end of file: Close
-//
-// The child serves load and call frames one at a time in the order they
-// arrive, and each run on its own goroutine, so a call sent while a run is
-// active is served between the run's events, as in-process. A cancel frame,
-// or the end of within, ends that request's context; a request still queued
-// is answered at once without running.
+
+// maxFrame is the largest frame, JSON and payload together. A child that
+// sends a longer one breaks the protocol and is killed.
 const maxFrame = 64 << 20
 
 // Frame operations.
@@ -68,25 +62,24 @@ type toChild struct {
 	Op string `json:"op"`
 	ID uint64 `json:"id,omitempty"`
 
-	// init; the payload is Options.Params
+	// init, with Options.Params as the payload
 	Name        string        `json:"name,omitempty"`
 	MemoryLimit int64         `json:"memoryLimit,omitempty"`
 	Grace       time.Duration `json:"grace,omitempty"`
 	LogLevel    slog.Level    `json:"logLevel,omitempty"`
 
-	// load, call; a call's payload is its arguments' JSON text, verbatim,
-	// so that text which is not JSON fails in the child as it does
-	// in-process
+	// load and call. A call's payload is its arguments' JSON text, verbatim,
+	// so text that is not JSON fails in the child as it does in-process.
 	Entry string `json:"entry,omitempty"`
 	Fn    string `json:"fn,omitempty"`
 	Args  []int  `json:"args,omitempty"` // the length of each argument in the payload
 
-	// cancel: the text of the caller's cause
+	// cancel, with the text of the caller's cause
 	Cause string `json:"cause,omitempty"`
 
-	// load, call, run: the time left before the caller's context deadline,
-	// when it has one. The child ends the request then with its own timer, so
-	// a deadline costs no round trip.
+	// load, call and run: the time left before the caller's context
+	// deadline, if it has one. The child ends the request then with its own
+	// timer, so a deadline costs no round trip.
 	Within time.Duration `json:"within,omitempty"`
 }
 
@@ -121,9 +114,9 @@ const (
 //	deadline  sandbox.ErrDeadline                   sandbox.ErrDeadline
 //	context   request ID's context, ended by the    context.Cause of that request's own ctx
 //	          parent (*parentContext)
-//	poisoned  matches sandbox.ErrPoisoned           poisoned{decode(Cause)}; a context cause that is
-//	                                                context.DeadlineExceeded becomes ErrDeadline, as
-//	                                                sandbox does
+//	poisoned  matches sandbox.ErrPoisoned           poisoned{decode(Cause)}, where a context cause
+//	                                                that is context.DeadlineExceeded becomes
+//	                                                ErrDeadline, as sandbox does
 //	limit     *limits.Error                         the same
 //	other     anything else                         an error with the same text, matching
 //	                                                fs.ErrNotExist when the child's did
@@ -162,9 +155,9 @@ func cut(s string) string {
 }
 
 // parentContext is the cause the child gives a request's context when the
-// parent's context for it ended: by the Within timer or a cancel frame. Only
-// the parent holds the real cause, so encodeError sends the request's id;
-// the child has only its text.
+// parent's context for it ended, by the Within timer or a cancel frame. The
+// child has only the cause's text, so encodeError sends the request's id and
+// the parent puts back the real cause.
 type parentContext struct {
 	id   uint64
 	text string // the caller's cause, as the parent named it, for the child's own records

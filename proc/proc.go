@@ -63,9 +63,9 @@
 //   - A child does not end on SIGINT, SIGTERM or SIGHUP, so a Ctrl-C leaves
 //     the parent to shut its sandboxes down. It ends when the parent closes
 //     it or exits.
-//   - It costs a process. On linux/amd64 a small child took 9 to 17 ms to
-//     start, kept about 16 MiB resident, and answered a Call in about
-//     150 µs against 25 µs in-process.
+//   - It costs a process. On linux/amd64 a small child starts in 9 to 17 ms,
+//     keeps about 16 MiB resident, and answers a Call in about 150 µs,
+//     against 25 µs in-process.
 //
 // Memory limits need Linux. Elsewhere New fails when MemoryLimit is set.
 package proc
@@ -101,36 +101,35 @@ type Options struct {
 	// Name is the child sandbox's Config.Name when the Builder leaves it
 	// empty.
 	Name string
-	// MemoryLimit is how many bytes the child may map beyond what it had
-	// mapped when Main started (about 72 MiB for a small program on linux/amd64, measured as
-	// RLIMIT_DATA counts it). Going over kills the child. Zero means no
-	// limit.
+	// MemoryLimit is how many bytes the child may map, as RLIMIT_DATA counts
+	// them, beyond what it had mapped when Main started. A small program on
+	// linux/amd64 starts at about 72 MiB. Going over kills the child. Zero
+	// means no limit.
 	MemoryLimit int64
 	// Grace is how long a child has to answer after a Load or Call's
 	// context or deadline ends, and to exit after Close or after its parent
 	// dies, before it is killed. Zero means one second.
 	Grace time.Duration
-	// StartTimeout bounds the time from starting a child to its Main's first
-	// frame, whatever New's context allows: package init and main up to
+	// StartTimeout bounds the time from starting a child to its call to Main,
+	// whatever New's context allows. It covers package init and main up to
 	// Main, but not the Builder. A child that takes longer is killed. Zero
-	// means three seconds, 12 times the slowest start measured (250 ms
-	// under -race with 16 children starting at once).
+	// means three seconds.
 	StartTimeout time.Duration
 	// Log receives the child's console records. Nil means slog.Default().
 	// A record whose handler panics is dropped, and the first such panic
-	// is reported on os.Stderr; a Builder's Config.Log in the child is
-	// treated the same way, reporting to Stderr.
+	// is reported on os.Stderr. A Builder's Config.Log in the child gets the
+	// same treatment and reports to Stderr.
 	Log *slog.Logger
 	// Stderr receives the child's standard output and standard error. Nil
 	// discards them. In the child, Main points os.Stderr and the log
-	// package at a copy of standard output, and leaves fd 2 to the Go
-	// runtime, the race detector and cgo, whose first fatal error line is
-	// kept for the errors either way. Go code that writes to fd 2 itself,
-	// or kept os.Stderr from before Main, can make that line wrong.
+	// package at standard output and leaves fd 2 to the Go runtime, the race
+	// detector and cgo. Their first fatal error line goes into the child's
+	// exit error either way. Go code that writes to fd 2 itself, or holds
+	// os.Stderr from before Main, can make that line wrong.
 	Stderr io.Writer
 	// Path is the program to start. It must call Main. Empty means this
-	// program's own binary: on Linux the one the process was started from,
-	// even if it has since been replaced on disk, and elsewhere
+	// program's own binary. On Linux that is the file the process started
+	// from, even if it has since been replaced on disk. Elsewhere it is
 	// os.Executable().
 	Path string
 }
@@ -146,17 +145,15 @@ var (
 	ErrMemoryLimit = errors.New("proc: memory limit exceeded")
 )
 
-// childEnv marks a process that New started. Main removes it, so a child
-// that serves does not pass it on, and New refuses to run in a process that
-// still has it: that child did not call Main and is running the program's
-// ordinary main, which must not start children of its own.
+// childEnv marks a process that New started. Main unsets it. A process that
+// still has it never called Main, so New refuses to start children from it.
 const childEnv = "AJAR_PROC_CHILD"
 
 var errNoMain = errors.New("proc: New was called in a child process that did not call proc.Main; call proc.Main first in main (or TestMain)")
 
-// serving is set in a child that Main serves. It refuses New: a Builder or
-// host function that asked for a child of its own could start a chain of
-// processes without end.
+// serving is set in a child that Main serves. New refuses to run while it is
+// set, so a Builder or host function cannot start an endless chain of
+// children.
 var serving atomic.Bool
 
 var errNested = errors.New("proc: New was called in a child process that proc.Main serves; a child sandbox cannot start children of its own")
@@ -177,10 +174,10 @@ func Main(build Builder) {
 // New starts a child process running Options.Path, which must call Main,
 // and returns a sandbox served by it once the child's Builder and
 // sandbox.New have succeeded. ctx bounds the start, not the sandbox. A
-// child that has not called Main within Options.StartTimeout (3 s by
-// default) is killed, whatever ctx allows. If the child exits before it is ready, the error matches
-// ErrExited. New fails in a child process, so a child sandbox cannot start
-// children of its own.
+// child that has not called Main within Options.StartTimeout is killed,
+// whatever ctx allows. If the child exits before it is ready, the error
+// matches ErrExited. New fails in a child process, so a child sandbox cannot
+// start children of its own.
 func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 	switch {
 	case os.Getenv(childEnv) != "":
@@ -207,8 +204,8 @@ func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	// The child's records reach the handler on the parent's reader
-	// goroutine, where a panic would crash the program.
+	// Records reach the handler on the reader goroutine, where a panic would
+	// crash the program.
 	opts.Log = safelog.Logger(opts.Log)
 	argv0 := opts.Path
 	if opts.Path == "" {
@@ -222,9 +219,9 @@ func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 }
 
 // self returns the path that starts this program's own binary. On Linux it
-// is /proc/self/exe, which names the file the process was started from even
-// after a deploy has replaced or removed it, so every child runs the
-// parent's code. os.Executable() names whatever is at the path now.
+// is /proc/self/exe, which still names the file the process started from
+// after a deploy replaces or removes it, so every child runs the parent's
+// code.
 func self() (string, error) {
 	if runtime.GOOS == "linux" {
 		return "/proc/self/exe", nil

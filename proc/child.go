@@ -23,7 +23,7 @@ import (
 // each Run on its own goroutine, and replies go out under one write lock.
 type server struct {
 	sb       sandbox.Sandbox
-	deadline time.Duration // Limits.Deadline: when set, the dispatcher sends a start frame before each Load and Call
+	deadline time.Duration // the sandbox's Limits.Deadline
 
 	wmu sync.Mutex
 	out io.Writer
@@ -47,7 +47,8 @@ type job struct {
 	queued  bool
 }
 
-// serveChild is Main in a child: it returns the exit code.
+// serveChild serves the parent until it closes the request pipe, and
+// returns the exit code.
 func serveChild(build Builder) int {
 	isolate()
 	in, out := os.NewFile(3, "proc requests"), os.NewFile(4, "proc replies")
@@ -72,9 +73,8 @@ func serveChild(build Builder) int {
 	if err != nil {
 		return 2
 	}
-	// From here the parent may close the request pipe, or die, at any time,
-	// even while the Builder runs. Nothing must keep this process alive
-	// past Grace after that, even a Builder or a VM stuck in Go code.
+	// Once the request pipe ends, the process exits within Grace, even if the
+	// Builder or the VM is stuck in Go code.
 	eof := make(chan struct{})
 	go func() {
 		s.read(in)
@@ -168,9 +168,8 @@ func (s *server) read(in io.Reader) {
 }
 
 // enqueue queues a request for the dispatcher. Its context ends when the
-// parent sends cancel or Within passes. If that happens while it is still
-// queued, it is answered at once and never run, as a request whose context
-// ends while it waits for the owner goroutine is in-process.
+// parent sends cancel or Within passes. A request whose context ends while
+// it is still queued is answered at once and never runs, as in-process.
 func (s *server) enqueue(f toChild, args []json.RawMessage) {
 	j := &job{f: f, args: args, queued: true}
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -232,7 +231,6 @@ func (s *server) next() *job {
 	}
 }
 
-// dispatch is the dispatcher goroutine.
 func (s *server) dispatch() {
 	for j := s.next(); j != nil; j = s.next() {
 		switch j.f.Op {
@@ -254,11 +252,11 @@ func (s *server) dispatch() {
 	}
 }
 
-// started tells the parent that a Load or Call has left the queue, when the
-// sandbox has a Limits.Deadline, so the parent can kill a child that misses
-// it by Grace. While a Run is in flight it does not: the request now waits
-// in the sandbox for Run's current event, and its deadline starts only when
-// that ends.
+// started tells the parent that a Load or Call has left the queue, so the
+// parent can kill a child that misses Limits.Deadline by Grace. It sends
+// nothing when there is no deadline. It also sends nothing while a Run is in
+// flight, because the request then waits in the sandbox for Run's current
+// event, and its deadline starts after that.
 func (s *server) started(j *job) {
 	if s.deadline > 0 && s.running.Load() == 0 {
 		s.send(fromChild{Op: opStart, ID: j.f.ID})

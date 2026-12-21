@@ -64,21 +64,15 @@ func (e *protocolError) Error() string {
 func (e *protocolError) Unwrap() error { return e.err }
 
 // outOfMemory reports whether a child's fatal line is the Go runtime, the
-// race detector's runtime, or cgo failing to get memory. Under RLIMIT_DATA
-// it was measured as "fatal error: runtime: out of memory", "fatal error:
-// runtime: cannot allocate memory" and "fatal error: out of memory
-// allocating heap arena metadata" in normal builds, and "==PID==ERROR:
-// ThreadSanitizer failed to allocate 0x… bytes at address … (errno: 12)"
-// with exit status 66, or "runtime/cgo: pthread_create failed: Resource
-// temporarily unavailable" with exit status 2, in race builds. Every memory
-// throw in the Go runtime says "out of memory" or "cannot allocate memory",
-// except "too many address space collisions for -race mode". A
-// pthread_create failure can also be a limit on threads; the parent counts
-// it only for a child with a memory limit.
+// race detector or cgo failing to get memory. Every memory throw in the Go
+// runtime says "out of memory" or "cannot allocate memory", except "too many
+// address space collisions for -race mode". A pthread_create failure can
+// also be a thread limit, so the parent counts it only for a child with a
+// memory limit.
 func outOfMemory(line string) bool {
-	// The Go runtime writes "fatal error: " and its message apart, so the
-	// race detector's runtime, failing at the same time in another thread,
-	// can write its own error between them (measured under -race).
+	// The Go runtime writes "fatal error: " and its message separately, so
+	// the race detector, failing at once in another thread, can write its
+	// own error between them.
 	if rest, ok := strings.CutPrefix(line, "fatal error: "); ok && tsanError.MatchString(rest) {
 		line = rest
 	}
@@ -93,13 +87,11 @@ func outOfMemory(line string) bool {
 	case tsanError.MatchString(line):
 		return strings.Contains(line, "errno: 12") || strings.Contains(line, "error code: 12") || strings.Contains(line, "out of memory")
 	case strings.HasPrefix(line, "SIGSEGV: "):
-		// Go 1.27's GC does not check the sysAlloc in newSpanSPMC
-		// (runtime/mgcmark_greenteagc.go), so when the limit refuses that
-		// memory the GC writes through a nil ring in tryDrain. Measured once
-		// in 48 deaths at a 64 MiB limit without -race. Tracked as
-		// https://go.dev/issue/82667, fixed by CL 867802 for Go 1.29. Remove
-		// this case once ajar's minimum Go has the fix, which throws "fatal
-		// error: out of memory allocating GC span queue" instead.
+		// Go 1.27's GC does not check the allocation in newSpanSPMC, so when
+		// the limit refuses it the GC faults in tryDrain
+		// (https://go.dev/issue/82667). Go 1.29 throws "out of memory
+		// allocating GC span queue" instead. Drop this case once the minimum
+		// Go has the fix.
 		return strings.HasSuffix(line, " in runtime.(*spanQueue).tryDrain")
 	}
 	return false
@@ -143,7 +135,7 @@ type stderrTap struct {
 
 	mu    sync.Mutex
 	line  []byte // the start of the current line, up to maxLine bytes
-	fatal string // the first fatal line; for a signal, with " in " and the function that took it
+	fatal string // the first fatal line, and for a signal " in " and the function that took it
 	frame bool   // fatal is a signal line still waiting for its function
 }
 

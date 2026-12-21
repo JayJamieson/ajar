@@ -19,16 +19,14 @@ const memoryLimitSupported = true
 
 // applyMemoryLimit caps the child's private writable mappings, where the Go
 // heap, goroutine stacks and the VM live, at what is mapped now plus limit.
-// RLIMIT_DATA leaves out address space the Go runtime has reserved but not
-// used (VmSize is about 1.2 GiB at start-up, VmData about 72 MiB). When the
-// heap cannot grow, the runtime throws a fatal error, which cannot be
-// recovered, and the process exits. The hard limit is set too, so nothing
-// in the child can raise it again. In a race build the race detector's
+// Unlike RLIMIT_AS, RLIMIT_DATA leaves out the address space the Go runtime
+// reserves but does not use. When the heap cannot grow, the runtime throws an
+// unrecoverable fatal error and the process exits. The hard limit is set
+// too, so nothing in the child can raise it. Under -race the detector's
 // shadow memory counts as well, so a script gets about a third of the heap.
 //
-// The GC's soft limit is set to the same number, so the collector works to
-// stay under the hard limit and only live data, not garbage, reaches it. It
-// is not a stop: alone it let a runaway script grow past 1 GiB.
+// The GC's soft limit is set to the same number, so garbage does not reach
+// the hard limit. The soft limit alone does not stop a runaway script.
 func applyMemoryLimit(limit int64) error {
 	if limit <= 0 {
 		return nil

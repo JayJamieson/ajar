@@ -4,8 +4,8 @@
 
 package proc
 
-// memoryLimitSupported is false: no standard-library mechanism stops a
-// process's heap here, so New refuses a MemoryLimit rather than ignore it.
+// memoryLimitSupported is false because the standard library cannot cap a
+// process's heap here. New refuses a MemoryLimit rather than ignore it.
 const memoryLimitSupported = false
 
 func applyMemoryLimit(limit int64) error {

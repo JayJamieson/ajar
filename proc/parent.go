@@ -47,7 +47,7 @@ type child struct {
 
 	mu         sync.Mutex
 	nextID     uint64
-	pending    map[uint64]*waiting // sent, or about to be, and not answered; nil once the child is gone
+	pending    map[uint64]*waiting // sent or about to be, and not answered, or nil once the child is gone
 	closed     bool                // Close was called
 	killReason error               // why the parent killed the child, if it did
 
@@ -59,7 +59,7 @@ type child struct {
 // waiting is one request in flight.
 type waiting struct {
 	ctx    context.Context
-	reply  chan answer   // buffered; whoever removes the request from pending sends once
+	reply  chan answer   // buffered, sent once by whoever removes the request from pending
 	timers []*time.Timer // kill the child if it misses a deadline by Grace
 }
 
@@ -125,8 +125,8 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 	go c.write(reqW)
 	go c.read(reqW, repR)
 	go c.wait(repR)
-	// A program that does not call Main, such as one whose main starts
-	// serving first, must not hold New, or outlive the parent, for good.
+	// A program that never calls Main must not hold New or outlive the
+	// parent.
 	noMain := time.AfterFunc(opts.StartTimeout, func() {
 		if !c.hello.Load() {
 			c.kill(0, fmt.Errorf("proc: the child process was killed %v after it started, before it called Main", opts.StartTimeout))
@@ -163,9 +163,9 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 	}
 }
 
-// defaultStartTimeout is Options.StartTimeout when it is zero: 12 times the
-// slowest whole start measured, 250 ms for each of 16 children started at
-// once under -race, Builder and sandbox included.
+// defaultStartTimeout is Options.StartTimeout when it is zero. It is 12 times
+// the slowest start seen, 250 ms for each of 16 children starting at once
+// under -race, Builder and sandbox included.
 const defaultStartTimeout = 3 * time.Second
 
 // started finishes start once the ready frame has come.
@@ -329,9 +329,8 @@ func (c *child) kill(id uint64, reason error) {
 // idempotent.
 func (c *child) Close() error {
 	c.closeOnce.Do(func() {
-		// closed and closing change together, so a request that finds the
-		// child gone without a poison, because Close was called, sees
-		// ErrClosed.
+		// closed and closing change together under mu, so a request that
+		// finds the child gone without a poison sees ErrClosed.
 		c.mu.Lock()
 		c.closed = true
 		close(c.closing)
@@ -369,23 +368,23 @@ func (c *child) read(w, r *os.File) {
 		c.kill(0, &protocolError{err: err})
 	}
 	close(c.replied)
-	// The child has closed its replies: it is exiting, or about to be
-	// killed. Give it Grace to finish.
+	// The child has closed its replies. Kill it if it has not exited within
+	// Grace.
 	t := time.AfterFunc(c.opts.Grace, func() { c.cmd.Process.Kill() })
 	<-c.exited
 	t.Stop()
 	r.Close()
 	// A process the child started may hold the request pipe and never read
-	// it, so a write to it can block for good.
+	// it, so the writer can block on it until it is closed.
 	w.Close()
 	c.finish()
 }
 
-// wait reaps the process. End of file on the reply pipe is not enough to
-// tell that the child is gone, because a process the child started may
-// hold the pipe open. Once the child has exited, the frames it wrote have
-// Grace to be read, as exec.Cmd.WaitDelay gives stdout and stderr, and then
-// the reply pipe is closed under the reader.
+// wait reaps the process. End of file on the reply pipe does not mean the
+// child is gone, because a process it started may hold the pipe open. Once
+// the child exits, the reader has Grace to read what it wrote, as
+// exec.Cmd.WaitDelay gives stdout and stderr, and then the reply pipe is
+// closed under it.
 func (c *child) wait(r *os.File) {
 	c.cmd.Wait()
 	close(c.exited)
@@ -431,8 +430,8 @@ func (c *child) serveReplies(r io.Reader) error {
 }
 
 // answer hands a done frame and its result to its request. A closed error
-// means the child is shutting down, because the parent closed the request
-// pipe; finish answers that request once the child has exited.
+// means the parent closed the request pipe and the child is shutting down.
+// finish answers that request once the child has exited.
 func (c *child) answer(f fromChild, result json.RawMessage) error {
 	if f.Err != nil && f.Err.Kind == kindClosed {
 		return nil
@@ -475,7 +474,7 @@ func callerCause(ctx context.Context) error {
 		return &parentContext{}
 	}
 	if dl, ok := ctx.Deadline(); ok && ctx.Err() == nil && !time.Now().Before(dl) {
-		<-ctx.Done() // its deadline has passed; the context's timer is about to fire
+		<-ctx.Done() // the deadline has passed but the context's timer has not fired yet
 	}
 	if err := context.Cause(ctx); err != nil {
 		return err
