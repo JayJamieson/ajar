@@ -157,7 +157,7 @@ Each review ran as a fresh agent with only the code. It committed one failing te
 | 4 | a 32 MiB console line cost the parent 176 MiB | raw payload framing; child text cut to 64 KiB (0 MiB growth after) |
 | 5 | Ctrl-C to the group killed children before the parent could shut down | the child catches SIGINT, SIGTERM and SIGHUP |
 | 6 | a binary replaced on disk was what new children ran | `/proc/self/exe` on Linux |
-| 7 | a program that never calls Main held `New` forever | 3 s hello bound |
+| 7 | a program that never calls Main held `New` forever | start bound, `Options.StartTimeout`, 3 s by default |
 | 8 | results were HTML-escaped on the way back | raw payload |
 | 9 | a huge `Limits.Deadline` overflowed and killed every call | saturating add |
 | 10 | a big exception lost its `*ScriptError` type | cut Message and Stack, keep the type |
@@ -169,9 +169,9 @@ The fixer also fixed five of the six lower items:
 - a child whose Builder hung was orphaned
 - a Builder could start a chain of children
 
-The sixth is not fixed. A panicking `Options.Log` handler crashes the parent, as it does in-process.
+The sixth, a panicking `Options.Log` handler crashing the parent, was left for the owner, because the same panic crashed the program in-process too. The owner decided to recover it in both modes, and it is fixed (cedc85d).
 
-**After the merge I found and fixed one more case myself.** Without `-race`, a memory death at 64 MiB sometimes came back as SIGSEGV instead of "out of memory". That happened once in 48 deaths. The cause is in Go 1.27 itself. `newSpanSPMC` in `runtime/mgcmark_greenteagc.go:724` stores a nil ring when `sysAlloc` fails, and `tryDrain` writes through it at line 520. I read the source and captured the trace. A SIGSEGV whose faulting function is `runtime.(*spanQueue).tryDrain` now counts as memory for a child with a `MemoryLimit` (d4650dc). Only the runtime writes fd 2 from a script's reach, so a script cannot fake this. The match is on the exact function name, so a Go upgrade can stop it matching (the death then reads as `ErrExited` only), and a real fault in that function under a `MemoryLimit` would read as memory. Since then, 15 normal and 4 race repeats of the memory tests all pass.
+**After the merge I found and fixed one more case myself.** Without `-race`, a memory death at 64 MiB sometimes came back as SIGSEGV instead of "out of memory". That happened once in 48 deaths. The cause is in Go 1.27 itself. `newSpanSPMC` in `runtime/mgcmark_greenteagc.go:724` stores a nil ring when `sysAlloc` fails, and `tryDrain` writes through it at line 520. I read the source and captured the trace. A SIGSEGV whose faulting function is `runtime.(*spanQueue).tryDrain` now counts as memory for a child with a `MemoryLimit` (d4650dc). Only the runtime writes fd 2 from a script's reach, so a script cannot fake this. The match is on the exact function name, so a Go upgrade can stop it matching (the death then reads as `ErrExited` only), and a real fault in that function under a `MemoryLimit` would read as memory. Since then, 15 normal and 4 race repeats of the memory tests all pass. Plain Go reproduces it without Ekuma: 12 of 300 children at 64 MiB, and 0 of 300 with `GOEXPERIMENT=nogreenteagc` (`spike/gcspanqueue`). It is tracked upstream as golang/go#82667, and CL 867802, milestoned Go 1.29, makes the runtime throw `fatal error: out of memory allocating GC span queue` instead. The existing rule already counts that line as memory, and a test case holds it; the `tryDrain` case can go once ajar's minimum Go has the fix.
 
 **I also fixed a flake in the demo.** It failed once in 15 repeats, because garbage from earlier tests counted against its 16 MiB heap bound. It now measures after a collection (1355ab3).
 
@@ -218,7 +218,7 @@ All passed.
 All are in `docs/DECISIONS.md`.
 - **The memory limit.** The design's Limits section says untrusted code runs "under `GOMEMLIMIT` or a cgroup". `GOMEMLIMIT` alone stops nothing (measured). `proc` uses `RLIMIT_DATA` relative to start-up VmData, with `debug.SetMemoryLimit` as pacing. A cgroup works too, but needs a delegated cgroup, so it is a follow-up option. Proposed: change the Limits text.
 - **The child path.** The M5 plan said children run `os.Executable()`. On Linux they now run `/proc/self/exe`, so a deploy that replaces the file does not change what new children run.
-- **The `Host` interface.** The design calls `Host` a contract. M5 adds two methods, `Effect` and `Unreplayable`, so both are Proposed in DECISIONS, though implemented. `Unreplayable` replaced the plan's `sandbox.Unreplayable` interface, which a wrapping installer hid. Adding a method breaks implementations outside ajar; the repo has none. An optional interface found by type assertion would avoid that break.
+- **The `Host` interface.** The design calls `Host` a contract. M5 adds two methods, `Effect` and `Unreplayable`. The owner accepted both on `Host`, and `DESIGN.md` lists them. `Unreplayable` replaced the plan's `sandbox.Unreplayable` interface, which a wrapping installer hid. Adding a method breaks implementations outside ajar; the repo has none. An optional interface found by type assertion would avoid that break.
 - **Replay calls host functions.** The plan said a replay calls none. It calls them and skips only their `Host.Go` work.
 - **Goroutines that outlive `Close`.** Decided by the owner after the report. A journal `Write` that `Close` gives up on, or a `Read` still in progress when `Replay` returns, is unblocked with a past deadline (`SetWriteDeadline` or `SetReadDeadline`) or else `Close`, so its goroutine ends first (27d8a48, 9a11403). Only a bare `io.Writer` or `io.Reader` with neither method keeps its goroutine. `Config.Journal` and `Replay` document that ajar touches the caller's journal only after giving up on it.
 - **DECISIONS lines rewritten in place.** The M5 lines for `proc`, the journal, `Replay` and `Unreplayable` were rewritten after the reviews instead of corrected by new lines (be659c1, e178d51). They were written in this milestone and never reviewed. The earlier text is in `git show 6632308:docs/DECISIONS.md`.
@@ -235,20 +235,22 @@ None added. `go.mod` is unchanged in M5. `source/deps_test.go` keeps `proc` free
 
 ## Open questions
 
-1. **A Go runtime bug.** The green tea GC does not check `sysAlloc` in `newSpanSPMC`. ajar now classifies that crash as a memory death. Should we also report it to Go?
-2. **The hello bound.** Should the 3 s bound be an `Option`, for programs whose package init is slow?
-3. **A panicking log handler.** Should a panicking `Options.Log` handler be recovered, in both modes together?
-4. **Fixed journal constants.** Journal constants (64 MiB backlog, 64 KiB writes, 500 ms stall) are fixed. Configurable?
+The owner decided each question after this report was first written.
+
+1. **A Go runtime bug.** Decided: already tracked upstream as golang/go#82667, fixed by CL 867802 for Go 1.29 (a backport to 1.27 is uncertain), so no duplicate report. The `tryDrain` rule stays until ajar's minimum Go has the fix, and the fixed runtime's throw is already classified as memory.
+2. **The start bound.** Decided: configurable, as `proc.Options.StartTimeout`, 3 s when zero (97de02a).
+3. **A panicking log handler.** Decided: recovered in both modes. The record is dropped and the first panic is reported once on standard error (cedc85d).
+4. **Fixed journal constants.** Decided: they stay fixed (64 MiB backlog, 64 KiB writes, 500 ms stall), configurable if a consumer needs it.
 5. **Goroutines that outlive `Close`.** Decided: unblock with a deadline or `Close` where the journal allows; the exception covers only bare readers and writers.
-6. **Recording gostd.** It would need journaling at gostd's own choke point. Should it be built after v1?
-7. **`Options.Cgroup`.** Should `proc` take a cgroup for consumers who have a delegated one?
-8. **Children of a child.** Processes a host function starts inherit the child's `RLIMIT_DATA` (inferred, not measured).
+6. **Recording gostd.** Decided: deferred until after v1, noted in `DESIGN.md`.
+7. **`Options.Cgroup`.** Decided: deferred until after v1, noted in `DESIGN.md`.
+8. **Children of a child.** Not a question for the owner: processes a host function starts inherit the child's `RLIMIT_DATA` (inferred, not measured). It stays a known behaviour.
 9. **Slow imports.** Decided: the entry module is fetched off the owner goroutine; unbundled imports still block until Ekuma patch 3.
-10. **The `Host` additions.** Accept `Effect` and `Unreplayable` as methods, or move them to an optional interface?
+10. **The `Host` additions.** Decided: `Effect` and `Unreplayable` stay on `Host`.
 
 ## Commits on `m5-hardening`
 
-The branch starts from `m4-examples` at ff1ec61. Its 80 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
+The branch starts from `m4-examples` at ff1ec61. Its 86 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
 - 2 for the plan and the Ekuma patch proposal
 - 9 that build `proc`, and 1 that keeps it out of the AWS SDK's graph
 - 8 that build record and replay
@@ -259,6 +261,7 @@ The branch starts from `m4-examples` at ff1ec61. Its 80 commits, this report inc
 - 4 docs commits after the reviews, this report and its corrections included
 - 3 for the owner's decision on journal goroutines: unblocking a given-up `Write`, a given-up `Read`, and these docs
 - 3 for the owner's decision on slow imports: the entry prefetch, its docs, and a fix to its control test
+- 6 for the owner's remaining decisions: the plain Go reproduction of the runtime bug, the docs, `StartTimeout`, the upstream issue in the `tryDrain` rule, recovering a panicking log handler, and this report's update
 
 The delegates' own branches are not needed, because everything on them is already on `m5-hardening`:
 - `m5-proc`, `m5-replay` and `m5-ekuma-patches` (the builders)
