@@ -1,6 +1,6 @@
 # M5 report: hardening
 
-M5 adds two things. `proc` runs a sandbox in a child process with a hard memory ceiling. Record and replay in `sandbox` records a run and repeats it exactly. Ekuma stays stock, so the patches the design lists are a proposal in `docs/EKUMA-PATCHES.md`, and none is applied. A separate reviewer tried to break each piece. Every finding was fixed against its reviewer's failing test.
+M5 adds two things. `proc` runs a sandbox in a child process with a hard memory ceiling. Record and replay in `sandbox` records a run and repeats it exactly. Ekuma stays stock, so the patches the design lists are a proposal in `docs/EKUMA-PATCHES.md`, and none is applied. A separate reviewer tried to break each piece and committed a failing test per finding. A fixer took those tests as its gate. Eighteen findings were fixed in code and two were documented as limits. Five review tests were edited along the way (listed under Adversarial reviews).
 
 Measurements are on linux/amd64, go1.27.5, 2 cores, Ekuma v0.6.0 at f1a8b4b.
 
@@ -34,7 +34,7 @@ The test also checks four more things:
 - The run uses the real clock, `crypto/rand`, and a host function that returns a counter and `time.Now()` after a random delay of up to 2 ms.
 - It includes a `Promise.race` between a timer and that host call.
 - It includes a `Call` served while `Run` drives timers, and a call ended by its deadline.
-- The replay's host function fails the test if called.
+- In the replay, tick's Go work fails the test if it runs. Replay still calls the host function itself, but never runs the work it passes to `Host.Go`.
 ```
 journal: 102 lines, 6371 bytes; tick ran 11 times
 log lines, identical in both runs (9)
@@ -82,7 +82,7 @@ API:
 How it works:
 - **The hard limit.** It is `RLIMIT_DATA` at the child's start-up VmData plus `MemoryLimit`. The child sets it on itself before it reads Params or runs the Builder. `debug.SetMemoryLimit` only paces the GC. Alone, at 256 MiB, it let the heap pass 1 GiB in 1.5 s (measured).
 - **The wire.** Requests and replies use fds 3 and 4, both close-on-exec. A frame is two lengths, then JSON, then a raw payload, capped at 64 MiB. Arguments and results cross byte for byte, and a result costs the parent one copy.
-- **Classifying a death.** Only fd 2 decides how a child died, and only the runtime writes there. `Main` sends `os.Stderr` and `log` to a dup of stdout, so a script can neither forge a fatal line nor hide one.
+- **Classifying a death.** Only fd 2 decides how a child died. `Main` sends `os.Stderr` and `log` to a dup of stdout and leaves fd 2 to the runtime, so a script reaching the console or a logger can neither forge a fatal line nor hide one. Go code that kept `os.Stderr` from before `Main`, such as a logger built at package init, still can; `Options.Stderr` says so.
 - **Kills.** A `Load` or `Call` left unanswered `Grace` after its context or `Limits.Deadline` ends is killed. `Run` is never killed. A call made while `Run` is in flight is killed only for its context.
 - **Detecting death.** The parent learns of a child's death from wait(2), not from end of file. A child that sends no hello within 3 s is killed. A child ends when its parent dies, even while its Builder hangs.
 
@@ -120,7 +120,7 @@ How it works:
   - idles and wakes
   - how each request ended
   - effects
-- **Replay.** It repeats the run on a new sandbox's owner goroutine and never runs Go work. Host functions are called, but the work they pass to `Host.Go` is not, and the recorded results settle their promises where they settled when recorded.
+- **Replay.** It repeats the run on a new sandbox's owner goroutine and never runs Go work. Host functions are called, but the work they pass to `Host.Go` is not, and the recorded results settle their promises where they settled when recorded. A native that acts synchronously, without `Host.Go`, repeats its action in a replay. The journal is read on a goroutine of its own, so a reader that blocks cannot hold the VM.
 - **Effects.** `platform.Console` reports console lines as effects, `host` reports each host call and its argument, and uncaught errors are reported too. A replay that logs or calls something different diverges.
 - **The journal writer.** A goroutine of its own writes the journal, so a slow writer never blocks the VM. It falls back to marking the journal incomplete: past a 64 MiB backlog, or after 500 ms without progress at `Close`.
 - **Zone and locale.** The header records the host's time zone and locale, and the replay sets both on its VM.
@@ -141,6 +141,7 @@ Limits, documented on `Replay`:
 - Runs that depend on the garbage collector (`WeakRef`, `FinalizationRegistry`) do not replay. They give a `Divergence`, never a silent nil.
 - A request recorded without any deadline is bounded only by Replay's `ctx`.
 - gostd cannot be recorded.
+- In a journaled sandbox, Go work must not read `Host.Clock` or `Host.Rand`. Nothing enforces this; a read from Go work lands in the journal at a timing-dependent point.
 
 ## Adversarial reviews
 
@@ -170,7 +171,7 @@ The fixer also fixed five of the six lower items:
 
 The sixth is not fixed. A panicking `Options.Log` handler crashes the parent, as it does in-process.
 
-**After the merge I found and fixed one more case myself.** Without `-race`, a memory death at 64 MiB sometimes came back as SIGSEGV instead of "out of memory". That happened once in 48 deaths. The cause is in Go 1.27 itself. `newSpanSPMC` in `runtime/mgcmark_greenteagc.go:723` stores a nil ring when `sysAlloc` fails, and `tryDrain` writes through it at line 520. I read the source and captured the trace. A SIGSEGV whose faulting function is `runtime.(*spanQueue).tryDrain` now counts as memory for a child with a `MemoryLimit` (d4650dc). Only the runtime writes fd 2, so a script cannot fake this. Since then, 15 normal and 4 race repeats of the memory tests all pass.
+**After the merge I found and fixed one more case myself.** Without `-race`, a memory death at 64 MiB sometimes came back as SIGSEGV instead of "out of memory". That happened once in 48 deaths. The cause is in Go 1.27 itself. `newSpanSPMC` in `runtime/mgcmark_greenteagc.go:724` stores a nil ring when `sysAlloc` fails, and `tryDrain` writes through it at line 520. I read the source and captured the trace. A SIGSEGV whose faulting function is `runtime.(*spanQueue).tryDrain` now counts as memory for a child with a `MemoryLimit` (d4650dc). Only the runtime writes fd 2 from a script's reach, so a script cannot fake this. The match is on the exact function name, so a Go upgrade can stop it matching (the death then reads as `ErrExited` only), and a real fault in that function under a `MemoryLimit` would read as memory. Since then, 15 normal and 4 race repeats of the memory tests all pass.
 
 **I also fixed a flake in the demo.** It failed once in 15 repeats, because garbage from earlier tests counted against its 16 MiB heap bound. It now measures after a collection (1355ab3).
 
@@ -189,9 +190,16 @@ The sixth is not fixed. A panicking `Options.Log` handler crashes the parent, as
 | 9 | logs without an effect could be dropped | documented: only effects and results are compared |
 | 10 | the demo's edit helper flaked 1 in 120 | matches by counter and time |
 
+Review tests edited by the fixers:
+- proc finding 3's `pthread_create` test also accepts a memory death during `Load` (eb1ee33). Under `-race` at 64 MiB, `Load` itself died of memory in 1 run of 15.
+- Replay findings 8 and 9 now assert the documented limit instead of exact replay (24155ed, 7005953).
+- Replay finding 2's test hung on a double channel read and now also asserts that `Close` fails (5ffc7f1). Finding 7's test also checks clock readings in the recorded zone (5f9758f).
+
 The fixer found two more problems while gating:
 - **An older race in `Close`.** A `Host.Cleanup` could see a `Host.Go` context that was not yet cancelled. It failed `TestHostCleanup` once in a `-count=10` run, and now the context is cancelled before cleanups (c138a1d).
 - **A cost its own finding 7 fix added.** Reading the zone in every recorded VM made journaled `New` 9 times slower. It is now read once per `time.Local` (b0d1ecb).
+
+A final review of this trail found one more. `Replay` read its journal on the owner goroutine, so a journal reader that blocks, such as a stalled pipe, held the VM and `Replay` ignored its context. The new test waited 5 s with a 200 ms context. The journal is now read on a goroutine of its own (24fd917).
 
 ## Gates on the final commit
 
@@ -210,7 +218,10 @@ All passed.
 All are in `docs/DECISIONS.md`.
 - **The memory limit.** The design's Limits section says untrusted code runs "under `GOMEMLIMIT` or a cgroup". `GOMEMLIMIT` alone stops nothing (measured). `proc` uses `RLIMIT_DATA` relative to start-up VmData, with `debug.SetMemoryLimit` as pacing. A cgroup works too, but needs a delegated cgroup, so it is a follow-up option. Proposed: change the Limits text.
 - **The child path.** The M5 plan said children run `os.Executable()`. On Linux they now run `/proc/self/exe`, so a deploy that replaces the file does not change what new children run.
-- **Unreplayable.** The plan's `sandbox.Unreplayable` interface was replaced by `Host.Unreplayable`, because a wrapping installer hid the interface. Adding a method to `Host` breaks implementations outside ajar. The repo has none.
+- **The `Host` interface.** The design calls `Host` a contract. M5 adds two methods, `Effect` and `Unreplayable`, so both are Proposed in DECISIONS, though implemented. `Unreplayable` replaced the plan's `sandbox.Unreplayable` interface, which a wrapping installer hid. Adding a method breaks implementations outside ajar; the repo has none. An optional interface found by type assertion would avoid that break.
+- **Replay calls host functions.** The plan said a replay calls none. It calls them and skips only their `Host.Go` work.
+- **Goroutines that outlive `Close`.** A journal `Write`, or a replay's journal `Read`, that never returns keeps its goroutine, because neither can be cancelled. This is a Proposed exception to CLAUDE.md's no-leaked-goroutines rule.
+- **DECISIONS lines rewritten in place.** The M5 lines for `proc`, the journal, `Replay` and `Unreplayable` were rewritten after the reviews instead of corrected by new lines (be659c1, e178d51). They were written in this milestone and never reviewed. The earlier text is in `git show 6632308:docs/DECISIONS.md`.
 - **A design rule ajar already breaks.** `Source.Open` runs on the owner goroutine (`sandbox/modules.go:64-95`). This predates M5, and it breaks CLAUDE.md's "never block the VM goroutine". A 60 ms import stalled a 5 ms interval by 63 ms (measured; `docs/EKUMA-PATCHES.md` item 3). ajar can prefetch the entry module off the owner goroutine without Ekuma. Static imports below it need Ekuma patch 3. Not fixed in M5.
 - **`host.Args`.** Carried over from M4. Use `host.Args` instead of the `sandbox.Args` that was never built.
 
@@ -228,22 +239,24 @@ None added. `go.mod` is unchanged in M5. `source/deps_test.go` keeps `proc` free
 2. **The hello bound.** Should the 3 s bound be an `Option`, for programs whose package init is slow?
 3. **A panicking log handler.** Should a panicking `Options.Log` handler be recovered, in both modes together?
 4. **Fixed journal constants.** Journal constants (64 MiB backlog, 64 KiB writes, 500 ms stall) are fixed. Configurable?
-5. **A stuck journal writer.** A journal `Write` that never returns keeps its goroutine after `Close`, because no `io.Writer` can be cancelled. Is documenting this enough?
+5. **Goroutines that outlive `Close`.** A journal `Write`, or a replay `Read`, that never returns keeps its goroutine. Accept the exception, or require journals that can be closed?
 6. **Recording gostd.** It would need journaling at gostd's own choke point. Should it be built after v1?
 7. **`Options.Cgroup`.** Should `proc` take a cgroup for consumers who have a delegated one?
 8. **Children of a child.** Processes a host function starts inherit the child's `RLIMIT_DATA` (inferred, not measured).
 9. **Slow imports.** Should prefetching the entry module off the owner goroutine come before v1?
+10. **The `Host` additions.** Accept `Effect` and `Unreplayable` as methods, or move them to an optional interface?
 
 ## Commits on `m5-hardening`
 
-The branch starts from `m4-examples` at ff1ec61. Its 72 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
+The branch starts from `m4-examples` at ff1ec61. Its 74 commits, this report included, are listed by `git log --oneline ff1ec61..m5-hardening`:
 - 2 for the plan and the Ekuma patch proposal
 - 9 that build `proc`, and 1 that keeps it out of the AWS SDK's graph
 - 8 that build record and replay
 - 1 for the M5 decisions
 - 27 from the `proc` review (5), its fixes (20) and my two follow-ups
 - 21 from the record and replay review (5) and its fixes (16)
-- 3 docs commits after the reviews, this report included
+- 1 that makes `Replay` read its journal off the owner goroutine
+- 4 docs commits after the reviews, this report and its corrections included
 
 The delegates' own branches are not needed, because everything on them is already on `m5-hardening`:
 - `m5-proc`, `m5-replay` and `m5-ekuma-patches` (the builders)
