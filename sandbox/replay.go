@@ -100,10 +100,7 @@ func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, erro
 	cfg.Clock, cfg.Rand, cfg.Journal = replayClock{p}, replayRand{p}, nil
 	s, err := newSandbox(cfg, p)
 	if err != nil {
-		if p.fail != nil {
-			return nil, p.fail
-		}
-		return nil, err
+		return nil, p.fail // err, unless the replay diverged first
 	}
 	<-s.exited
 	s.Close()
@@ -538,22 +535,22 @@ func (p *replayer) dropped() bool {
 	return l != nil && l.e.K == kEnd && l.e.At == atOp
 }
 
-// drive serves the journal's top-level requests.
+// drive serves the journal's top-level requests. What follows them is the
+// sandbox's release: its cleanups' events, then close.
 func (p *replayer) drive() {
 	for !p.failed() {
 		e := p.peek()
-		switch {
-		case e != nil && e.K == kReq && e.Via == viaTop:
-			p.s.handle(p.request(), viaTop)
-		case e != nil && e.K == kClose:
-			p.consume()
-			if p.peek() != nil {
-				p.diverge("closed")
-			}
+		if e == nil || e.K != kReq || e.Via != viaTop {
 			return
-		default:
-			p.diverge("waited for a request")
 		}
+		p.s.handle(p.request(), viaTop)
+	}
+}
+
+// close consumes the journal's close, which must be its last line.
+func (p *replayer) close() {
+	if _, ok := p.expect(kClose, nil, func() string { return "closed" }); ok && p.peek() != nil {
+		p.diverge("closed")
 	}
 }
 

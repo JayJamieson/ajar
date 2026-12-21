@@ -66,6 +66,9 @@ func (s *sandbox) own(ready chan<- error) {
 	defer close(s.exited)
 	defer s.release()
 	if err := s.setup(); err != nil {
+		if s.rep != nil {
+			s.rep.stop(err)
+		}
 		ready <- err
 		return
 	}
@@ -155,11 +158,14 @@ func (s *sandbox) serve(r *request) error {
 
 // release drops everything the VM holds once the owner goroutine is done.
 func (s *sandbox) release() {
-	if s.rec != nil {
+	s.runCleanups()
+	switch {
+	case s.rec != nil:
 		s.rec.emit(event{K: kClose})
 		s.rec.flush()
+	case s.rep != nil:
+		s.rep.close()
 	}
-	s.runCleanups()
 	s.vm = nil
 	s.jsonParse, s.jsonStr, s.entry = ekuma.Value{}, ekuma.Value{}, ekuma.Value{}
 	clear(s.modules)
