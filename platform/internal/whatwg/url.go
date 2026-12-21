@@ -4,10 +4,8 @@
 // globals need in Go: the URL Standard's URL parser, serializer, setters and
 // form encoding, and the Encoding Standard's UTF-8 decoder.
 //
-// The URL parser follows the standard's state machine, including state overrides, with
-// one simplification: hostnames get the standard's lowercasing, full-stop
-// mapping and Punycode, but not the full UTS #46 mapping or Unicode
-// normalization, which need tables outside the standard library.
+// The URL parser follows the standard's state machine, including state
+// overrides. Hostnames go through UTS #46 with golang.org/x/net/idna.
 package whatwg
 
 import (

@@ -164,16 +164,3 @@ func TestForm(t *testing.T) {
 		t.Errorf("FormEncode = %q", got)
 	}
 }
-
-func TestPunycode(t *testing.T) {
-	for in, want := range map[string]string{"m\u00fcnchen": "mnchen-3ya", "\u4f8b": "fsq", "b\u00fccher": "bcher-kva"} {
-		got, ok := punyEncode(in)
-		if !ok || got != want {
-			t.Errorf("punyEncode(%q) = %q, want %q", in, got, want)
-		}
-		back, ok := punyDecode(want)
-		if !ok || back != in {
-			t.Errorf("punyDecode(%q) = %q, want %q", want, back, in)
-		}
-	}
-}

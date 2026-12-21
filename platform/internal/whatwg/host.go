@@ -5,8 +5,8 @@ package whatwg
 import (
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 )
 
 // parseHost is the host parser. It returns the serialized host.
@@ -64,60 +64,28 @@ func isForbiddenDomain(c rune) bool {
 	return isForbiddenHost(c) || c <= 0x1F || c == '%' || c == 0x7F
 }
 
-// domainToASCII lowercases the domain, maps the ideographic and full-width
-// full stops to ".", and Punycode-encodes non-ASCII labels. This covers the
-// UTS #46 processing that the standard library can express; the full mapping
-// and normalization tables are not applied.
-func domainToASCII(domain string) (string, bool) {
-	domain = strings.Map(func(r rune) rune {
-		switch r {
-		case '\u3002', '\uFF0E', '\uFF61':
-			return '.'
-		case '\u00AD', '\u200B', '\u2060', '\uFEFF':
-			return -1 // UTS #46 maps these to nothing
-		}
-		return unicode.ToLower(r)
-	}, domain)
-	labels := strings.Split(domain, ".")
-	for i, label := range labels {
-		ascii := true
-		for j := 0; j < len(label); j++ {
-			if label[j] >= utf8.RuneSelf {
-				ascii = false
-				break
-			}
-		}
-		if ascii {
-			if strings.HasPrefix(label, "xn--") && !validACELabel(label[4:]) {
-				return "", false
-			}
-			continue
-		}
-		enc, ok := punyEncode(label)
-		if !ok {
-			return "", false
-		}
-		labels[i] = "xn--" + enc
-	}
-	return strings.Join(labels, "."), true
-}
+// idnaProfile is UTS #46 with the options the URL Standard's "domain to
+// ASCII" uses when beStrict is false: CheckHyphens=false, CheckBidi=true,
+// CheckJoiners=true, UseSTD3ASCIIRules=false, Transitional_Processing=false
+// and VerifyDnsLength=false. MapForLookup supplies the UTS #46 mapping and
+// label validation; the options after it override its stricter defaults.
+var idnaProfile = idna.New(
+	idna.MapForLookup(),
+	idna.Transitional(false),
+	idna.CheckHyphens(false),
+	idna.CheckJoiners(true),
+	idna.BidiRule(),
+	idna.StrictDomainName(false),
+	idna.VerifyDNSLength(false),
+)
 
-// validACELabel reports whether the Punycode of an xn-- label decodes to a
-// plausible Unicode label: at least one non-ASCII character, and no C1
-// controls, which UTS #46 disallows.
-func validACELabel(puny string) bool {
-	decoded, ok := punyDecode(puny)
-	if !ok || decoded == "" {
-		return false
+// domainToASCII is the URL Standard's "domain to ASCII" with beStrict false.
+func domainToASCII(domain string) (string, bool) {
+	ascii, err := idnaProfile.ToASCII(domain)
+	if err != nil || ascii == "" {
+		return "", false
 	}
-	nonASCII := false
-	for _, r := range decoded {
-		if r >= 0x80 && r < 0xA0 {
-			return false
-		}
-		nonASCII = nonASCII || r >= 0x80
-	}
-	return nonASCII
+	return ascii, true
 }
 
 func endsInANumber(s string) bool {
@@ -346,155 +314,4 @@ func serializeIPv6(a [8]uint16) string {
 		}
 	}
 	return b.String()
-}
-
-// Punycode (RFC 3492).
-const (
-	punyBase        = 36
-	punyTMin        = 1
-	punyTMax        = 26
-	punySkew        = 38
-	punyDamp        = 700
-	punyInitialBias = 72
-	punyInitialN    = 128
-)
-
-func punyAdapt(delta, numPoints int, first bool) int {
-	if first {
-		delta /= punyDamp
-	} else {
-		delta /= 2
-	}
-	delta += delta / numPoints
-	k := 0
-	for delta > ((punyBase-punyTMin)*punyTMax)/2 {
-		delta /= punyBase - punyTMin
-		k += punyBase
-	}
-	return k + (punyBase-punyTMin+1)*delta/(delta+punySkew)
-}
-
-func punyDigit(d int) byte {
-	if d < 26 {
-		return byte('a' + d)
-	}
-	return byte('0' + d - 26)
-}
-
-func punyEncode(s string) (string, bool) {
-	runes := []rune(s)
-	var out []byte
-	for _, r := range runes {
-		if r < 0x80 {
-			out = append(out, byte(r))
-		}
-	}
-	b := len(out)
-	h := b
-	if b > 0 {
-		out = append(out, '-')
-	}
-	n, delta, bias := punyInitialN, 0, punyInitialBias
-	for h < len(runes) {
-		m := int(unicode.MaxRune) + 1
-		for _, r := range runes {
-			if int(r) >= n && int(r) < m {
-				m = int(r)
-			}
-		}
-		if (m-n)*(h+1) > 1<<30 {
-			return "", false
-		}
-		delta += (m - n) * (h + 1)
-		n = m
-		for _, r := range runes {
-			if int(r) < n {
-				delta++
-			}
-			if int(r) == n {
-				q := delta
-				for k := punyBase; ; k += punyBase {
-					t := k - bias
-					if t < punyTMin {
-						t = punyTMin
-					} else if t > punyTMax {
-						t = punyTMax
-					}
-					if q < t {
-						break
-					}
-					out = append(out, punyDigit(t+(q-t)%(punyBase-t)))
-					q = (q - t) / (punyBase - t)
-				}
-				out = append(out, punyDigit(q))
-				bias = punyAdapt(delta, h+1, h == b)
-				delta = 0
-				h++
-			}
-		}
-		delta++
-		n++
-	}
-	return string(out), true
-}
-
-func punyDecode(s string) (string, bool) {
-	var out []rune
-	basic := strings.LastIndexByte(s, '-')
-	if basic > 0 {
-		for _, c := range s[:basic] {
-			if c >= 0x80 {
-				return "", false
-			}
-			out = append(out, c)
-		}
-		s = s[basic+1:]
-	} else if basic == 0 {
-		s = s[1:]
-	}
-	n, i, bias := punyInitialN, 0, punyInitialBias
-	for len(s) > 0 {
-		oldI, w := i, 1
-		for k := punyBase; ; k += punyBase {
-			if len(s) == 0 {
-				return "", false
-			}
-			c := s[0]
-			s = s[1:]
-			var d int
-			switch {
-			case c >= '0' && c <= '9':
-				d = int(c-'0') + 26
-			case c >= 'a' && c <= 'z':
-				d = int(c - 'a')
-			case c >= 'A' && c <= 'Z':
-				d = int(c - 'A')
-			default:
-				return "", false
-			}
-			if d > (1<<30-i)/w {
-				return "", false
-			}
-			i += d * w
-			t := k - bias
-			if t < punyTMin {
-				t = punyTMin
-			} else if t > punyTMax {
-				t = punyTMax
-			}
-			if d < t {
-				break
-			}
-			w *= punyBase - t
-		}
-		bias = punyAdapt(i-oldI, len(out)+1, oldI == 0)
-		n += i / (len(out) + 1)
-		i %= len(out) + 1
-		if n > unicode.MaxRune {
-			return "", false
-		}
-		out = append(out[:i], append([]rune{rune(n)}, out[i:]...)...)
-		i++
-	}
-	return string(out), true
 }

@@ -13,10 +13,11 @@ import (
 )
 
 // URL installs URL and URLSearchParams from the WHATWG URL Standard. The
-// parser is a Go port of the standard's state machine. Hostnames are
-// lowercased and Punycode-encoded, but the full UTS #46 mapping and Unicode
-// normalization are not applied, so unusual internationalized hostnames can
-// serialize differently from a browser. URL.createObjectURL is not provided.
+// parser is a Go port of the standard's state machine, with hostnames
+// processed by UTS #46 through golang.org/x/net/idna. Known differences from
+// the web-platform-tests are listed in
+// internal/whatwg/testdata/known_failures.json. URL.createObjectURL is not
+// provided.
 func URL() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
