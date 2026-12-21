@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -222,5 +223,79 @@ func TestReviewReplayOfAJournalWithoutItsEnd(t *testing.T) {
 	var d *sandbox.Divergence
 	if !errors.As(err, &d) || el > time.Second {
 		t.Errorf("Replay of a journal without the call's end = %v after %v; want a prompt *Divergence", err, el.Round(time.Millisecond))
+	}
+}
+
+// TestReviewEffectInACleanup has an installer report an effect from a
+// Host.Cleanup, on the owner goroutine as Effect asks. release writes the
+// close line and flushes the journal before it runs the cleanups, so the
+// recording loses the effect, and the replay, which runs the same cleanup
+// after the journal's close, reports a divergence for an unchanged run.
+func TestReviewEffectInACleanup(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	closer := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		h.Cleanup(func() { h.Effect("app:conn.close", "") })
+		return nil
+	})
+	cfg := sandbox.Config{
+		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { return 1; }`)}}),
+		Globals: []sandbox.Installer{closer},
+	}
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "f")
+	})
+	if !bytes.Contains(journal, []byte("app:conn.close")) {
+		t.Errorf("the journal has no line for the cleanup's effect:\n%s", journal)
+	}
+	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal)); err != nil {
+		t.Errorf("Replay of an unchanged run: %v", err)
+	}
+}
+
+// TestReviewReplayDropsALaterNativesLog extends
+// TestReplayKeepsLogsAfterTheLastEvent: the call's last event is noisy's
+// effect, and a second native, quiet, logs through Host.Log without an
+// effect before the call spins into its deadline. The replay ends the call's
+// context as noisy returns, so quiet never runs and its line is missing, and
+// Replay still reports no difference.
+func TestReviewReplayDropsALaterNativesLog(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	var log lines
+	natives := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		g := vm.Global()
+		if err := g.Set(context.Background(), "noisy", vm.FuncOf("noisy", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			h.Effect("noisy", "")
+			return ekuma.Undefined(), nil
+		})); err != nil {
+			return err
+		}
+		return g.Set(context.Background(), "quiet", vm.FuncOf("quiet", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
+			h.Log().InfoContext(ctx, "quiet ran")
+			return ekuma.Undefined(), nil
+		}))
+	})
+	cfg := sandbox.Config{
+		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { noisy(); quiet(); for (;;) {} }`)}}),
+		Globals: []sandbox.Installer{natives},
+		Log:     slog.New(&log),
+	}
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		callCtx, stop := context.WithTimeout(ctx, 20*time.Millisecond)
+		defer stop()
+		if _, err := sb.Call(callCtx, "f"); !errors.Is(err, sandbox.ErrPoisoned) {
+			t.Fatalf("f = %v; want ErrPoisoned", err)
+		}
+	})
+	recorded := log.all()
+	log = lines{}
+	_, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+	got := log.all()
+	if err == nil && !slices.Equal(got, recorded) {
+		t.Errorf("Replay returned nil, but the replay logged %q and the recording %q", got, recorded)
 	}
 }
