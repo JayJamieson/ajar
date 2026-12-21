@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 )
 
 // Source resolves module names to code.
@@ -71,4 +72,46 @@ func (s fsSource) Open(ctx context.Context, name string) ([]byte, string, error)
 		return nil, "", err
 	}
 	return code, hash(code), nil
+}
+
+// S3Getter fetches one object from S3-compatible storage. Write a small
+// adapter over the S3 client you use. GetObject must return an error that
+// matches fs.ErrNotExist when the key does not exist.
+type S3Getter interface {
+	GetObject(ctx context.Context, bucket, key string) (body io.ReadCloser, etag string, err error)
+}
+
+// S3 returns a Source reading module name from the object prefix/name in
+// bucket. The version is the object's ETag, or the SHA-256 of its contents
+// if the ETag is empty.
+func S3(client S3Getter, bucket, prefix string) Source {
+	return s3Source{client: client, bucket: bucket, prefix: strings.Trim(prefix, "/")}
+}
+
+type s3Source struct {
+	client         S3Getter
+	bucket, prefix string
+}
+
+func (s s3Source) Open(ctx context.Context, name string) ([]byte, string, error) {
+	if !fs.ValidPath(name) {
+		return nil, "", &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	key := name
+	if s.prefix != "" {
+		key = s.prefix + "/" + name
+	}
+	body, etag, err := s.client.GetObject(ctx, s.bucket, key)
+	if err != nil {
+		return nil, "", fmt.Errorf("source: s3://%s/%s: %w", s.bucket, key, err)
+	}
+	defer body.Close()
+	code, err := io.ReadAll(body)
+	if err != nil {
+		return nil, "", fmt.Errorf("source: s3://%s/%s: %w", s.bucket, key, err)
+	}
+	if etag == "" {
+		etag = hash(code)
+	}
+	return code, etag, nil
 }

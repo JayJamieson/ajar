@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -92,5 +94,38 @@ func TestFS(t *testing.T) {
 				t.Errorf("%s: Open(%q) escaped the root", name, bad)
 			}
 		}
+	}
+}
+
+// fakeS3 is an S3Getter over a map of key to [body, etag].
+type fakeS3 map[string][2]string
+
+func (f fakeS3) GetObject(_ context.Context, bucket, key string) (io.ReadCloser, string, error) {
+	o, ok := f[bucket+"/"+key]
+	if !ok {
+		return nil, "", fs.ErrNotExist
+	}
+	return io.NopCloser(strings.NewReader(o[0])), o[1], nil
+}
+
+func TestS3(t *testing.T) {
+	ctx := context.Background()
+	store := fakeS3{
+		"code/v2/lib/a.js": {"export const a = 2;", `"etag-a"`},
+		"code/v2/b.js":     {"export const b = 1;", ""},
+	}
+	src := source.S3(store, "code", "/v2/")
+	code, v, err := src.Open(ctx, "lib/a.js")
+	if err != nil || string(code) != "export const a = 2;" || v != `"etag-a"` {
+		t.Fatalf("Open(lib/a.js) = %q, %q, %v", code, v, err)
+	}
+	if _, v, _ := src.Open(ctx, "b.js"); len(v) != 64 {
+		t.Fatalf("without an ETag the version is %q, want a SHA-256", v)
+	}
+	if _, _, err := src.Open(ctx, "missing.js"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing key: %v", err)
+	}
+	if _, _, err := src.Open(ctx, "../v1/a.js"); err == nil {
+		t.Fatal("Open escaped the prefix")
 	}
 }
