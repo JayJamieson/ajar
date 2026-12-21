@@ -35,7 +35,7 @@ paths:
 - `advance(ms)` moves the fake clock to each pending timer's due time in turn, using `Host.NextTimer`, and yields with a zero-delay timer at each step. `{ after }` and `withTimeout` in `gostd` wait on the clock directly, so `advance` passes them in one jump.
 - The generated runner entry for a test file is versioned by its contents. The compile cache keys on name and version, so an unversioned entry once made the second file run the first file's tests.
 - `ajar:test/runner` is importable, so `Sandbox.Call` reaches a file's tests without a new `Sandbox` method.
-- Drive the CLI in tests through `cli.Run` with buffers. `cli/demo_test.go` has an `ajar(t, dir, opts, args...)` helper.
+- Drive the CLI in tests through `cli.Run` with buffers. `cli/examples_test.go` has an `ajar(t, dir, opts, args...)` helper.
 - `ajar init` and `ajar repl` are not built.
 
 ## tsc in CI
