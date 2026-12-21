@@ -44,7 +44,18 @@ The tests were checked against broken code as well as the real one:
 - Removing the sender's read lock from `Chan.Send` makes `TestGoChanCloseRace` panic with "send on closed channel".
 - Disabling the limit check makes `TestLimits` fail.
 
-**Repeat runs.** `go test -race -p 2 -cpu 1,2,4 -count=30 ./gostd` passed, which is 90 runs of the suite. `go test -race -p 2 -cpu 1,2,4 -count=3 ./...` passed for the whole module.
+**Repeat runs.** `go test -race -p 2 -cpu 1,2,4 -count=30 ./gostd` passed, which is 90 runs of the suite, both before and after the review fixes below. `go test -race -p 2 -cpu 1,2,4 -count=3 ./...` passed for the whole module.
+
+## Adversarial review
+
+A separate reviewer (Claude Opus, told only to break the release and concurrency claims) read the code and wrote scratch tests under `-race`. It confirmed that the core claims hold: recording holds under `state.mu`, the channel close protocol and lock order, the weighted semaphore under random cancellation, and limits accounting. It also found four bugs and two hazards. Each is now a test in `gostd/release_test.go` that failed on the old code, and all are fixed in one commit:
+
+1. A `select` on `{ after }` alone held `Close` and the poisoning call until its timer fired, forever under a fake clock. Every operation's context now ends with the sandbox.
+2. A `once.do` function that threw a value whose name or message cannot be read, such as `Object.create(null)`, left the Once running forever.
+3. A script that replaced `Number` or `Array.prototype.push` could hand a native the wrong type and poison its own sandbox.
+4. By the same means, `select` could refund a channel's bytes twice.
+5. When a sandbox ended with `WaitGroup.add` counts that a Go worker would later `Done`, the worker panicked. Those adds are now forgiven.
+6. `Once.Do` from Go sent broken JSON for a nil result and hung other callers if its function panicked.
 
 ## The JavaScript side
 
