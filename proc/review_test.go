@@ -392,14 +392,15 @@ func TestReviewHugeDeadlineKillsEveryCall(t *testing.T) {
 // json.Unmarshal makes, the decoded message, and the handler's output. A
 // child limited to 256 MiB makes the parent's heap grow by several times
 // the size of one console line, per child, however small the parent's own
-// work. This measures the parent's peak heap growth for one 16 MiB line.
+// work. This measures the parent's peak heap growth for one 32 MiB line:
+// 175 MiB when measured. (A 60 MiB result grew it by 179 MiB.)
 func TestReviewConsoleLineCostsTheParent(t *testing.T) {
 	leakcheck.Check(t)
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Log: log})
 	sbtest.Load(t, sb, "review.js")
 	sbtest.Call(t, sb, "count")
-	const line = 16 << 20
+	const line = 32 << 20 // about the largest a child limited to 256 MiB can log
 	var peak uint64
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -416,7 +417,7 @@ func TestReviewConsoleLineCostsTheParent(t *testing.T) {
 			}
 		}
 	})
-	sbtest.Call(t, sb, "shout", 16)
+	sbtest.Call(t, sb, "shout", line>>20)
 	close(stop)
 	wg.Wait()
 	grew := int64(peak) - int64(before)
