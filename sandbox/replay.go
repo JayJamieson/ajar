@@ -46,6 +46,15 @@ func (d *Divergence) Error() string {
 // read its journal, or been cancelled.
 var errReplayStopped = errors.New("sandbox: replay stopped")
 
+// errPastDeadline ends a replayed request that runs well past the deadline
+// it had when recorded.
+var errPastDeadline = errors.New("sandbox: replay ran past the recorded deadline")
+
+// backstop is how long a replay lets a request run that had dl left until its
+// deadline when recorded. A replay runs no Go work, so it is rarely slower
+// than its recording; the margin covers a slower machine or the race detector.
+func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Millisecond }
+
 // Replay repeats a run recorded through Config.Journal and checks that it does
 // the same: each clock and random read, Go result and event-loop decision
 // falls at the same point, each effect repeats with the same data, and each
@@ -59,6 +68,13 @@ var errReplayStopped = errors.New("sandbox: replay stopped")
 // be the installers that were recorded, in the same order. Its Clock, Rand,
 // Limits and Journal are not used: the journal supplies the readings and the
 // limits. An empty Name means the recorded name.
+//
+// A request that had a deadline when recorded, its context's or
+// Limits.Deadline, gets twice that time plus 250ms of real time in the
+// replay. One that runs longer without reaching the end the journal records
+// for it is a Divergence: the replay ran past the recorded deadline. A
+// request recorded without a deadline has no such bound, so give Replay a
+// ctx with a deadline to bound it.
 //
 // Replay returns an Outcome for each request the replay finished, in the
 // order they returned. At the first difference it stops and returns a
@@ -363,7 +379,11 @@ func (p *replayer) end() error {
 	}
 	e := p.peek()
 	if e == nil || e.K != kEnd || p.s.cur == nil || e.N != p.s.cur.n {
-		p.diverge("stopped the request")
+		got := "stopped the request"
+		if p.s.cur != nil && context.Cause(p.s.cur.ctx) == errPastDeadline {
+			got = "ran past the recorded deadline"
+		}
+		p.diverge(got)
 		return errReplayStopped
 	}
 	ev := *e
@@ -383,6 +403,12 @@ func (p *replayer) end() error {
 func (p *replayer) request() *request {
 	e := p.peek()
 	ctx, cancel := context.WithCancelCause(p.ctx)
+	if e.Dl > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeoutCause(ctx, backstop(e.Dl), errPastDeadline)
+		end := cancel
+		cancel = func(cause error) { end(cause); stop() }
+	}
 	args := make([]json.RawMessage, len(e.Args))
 	for i, a := range e.Args {
 		args[i] = json.RawMessage(a)

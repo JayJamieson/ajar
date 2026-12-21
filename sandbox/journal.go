@@ -15,10 +15,12 @@ package sandbox
 //	                           its offset in seconds at that instant
 //	rand    b, of, e           random bytes read (base64); of, the bytes asked for
 //	                           when fewer were read; and the read's error
-//	req     n, via, m, name, args, cause, e
+//	req     n, via, m, name, args, dl, cause, e
 //	                           request n was taken: via top (between requests), ready
 //	                           or wait (from a step while Run is active); m is Load,
-//	                           Call or Run; cause (with e for its text) if the owner
+//	                           Call or Run; dl, the nanoseconds left until its deadline
+//	                           (its context's, or Limits.Deadline for a Load or Call)
+//	                           if it had one; cause (with e for its text) if the owner
 //	                           refused it unrun because the sandbox was closed or its
 //	                           context had ended
 //	op      op, via, r|e|panic|bad
@@ -121,6 +123,7 @@ type event struct {
 	Via    via             `json:"via,omitempty"`
 	M      method          `json:"m,omitempty"`
 	Args   []string        `json:"args,omitempty"`
+	Dl     time.Duration   `json:"dl,omitempty"`
 	Op     uint64          `json:"op,omitempty"`
 	At     endSite         `json:"at,omitempty"`
 	Cause  string          `json:"cause,omitempty"`
@@ -285,8 +288,14 @@ func (r *recorder) error() error {
 	return r.err
 }
 
-func (r *recorder) request(q *request, v via, refusal error) {
+func (r *recorder) request(q *request, v via, limit time.Duration, refusal error) {
 	e := event{K: kReq, N: q.n, Via: v, M: q.m, Name: q.name}
+	if t, ok := q.ctx.Deadline(); ok {
+		e.Dl = max(time.Until(t), 1)
+	}
+	if limit > 0 && q.m != methodRun && (e.Dl == 0 || limit < e.Dl) {
+		e.Dl = limit
+	}
 	for _, a := range q.args {
 		e.Args = append(e.Args, string(a))
 	}

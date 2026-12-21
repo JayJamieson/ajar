@@ -104,7 +104,7 @@ func (s *sandbox) handle(r *request, v via) {
 		cause = refusal
 	}
 	if s.rec != nil {
-		s.rec.request(r, v, cause)
+		s.rec.request(r, v, s.cfg.Limits.Deadline, cause)
 	}
 	defer func() {
 		switch {
