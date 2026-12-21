@@ -3,6 +3,9 @@
 package sandbox_test
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -106,3 +109,68 @@ func TestJournalKeepsABareWriterItCannotUnblock(t *testing.T) {
 	}
 }
 
+// replayWithin replays a journal from r with a 200ms context, and fails t
+// unless Replay returns the context's error within 2s.
+func replayWithin(t *testing.T, r io.Reader) {
+	t.Helper()
+	cfg := sandbox.Config{Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f(n) { return n + 1; }`)}})}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := sandbox.Replay(ctx, cfg, r)
+	if el := time.Since(start); el > 2*time.Second {
+		t.Errorf("Replay took %v with a 200ms context", el)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Replay = %v; want context.DeadlineExceeded", err)
+	}
+}
+
+// halfJournal records a short run and returns its first half, whole lines.
+func halfJournal(t *testing.T) []byte {
+	cfg := sandbox.Config{Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f(n) { return n + 1; }`)}})}
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "f", 1)
+		call(t, sb, "f", 2)
+	})
+	return journal[:bytes.LastIndexByte(journal[:len(journal)/2], '\n')+1]
+}
+
+// TestReplayGivesUpOnAConnWithADeadline feeds Replay half a journal through
+// a net.Pipe that then goes quiet. Replay ends with its context, sets a read
+// deadline in the past, and leaves no goroutine, though the other end stays
+// open until after the leak check.
+func TestReplayGivesUpOnAConnWithADeadline(t *testing.T) {
+	ours, theirs := net.Pipe()
+	t.Cleanup(func() { ours.Close(); theirs.Close() }) // after the leak check
+	leakcheck.Check(t)
+	half := halfJournal(t)
+	wrote := make(chan struct{})
+	go func() { theirs.Write(half); close(wrote) }()
+	replayWithin(t, ours)
+	<-wrote
+}
+
+// TestReplayGivesUpOnACloser feeds Replay a journal whose Read returns only
+// once it is closed. Replay ends with its context, closes it, and leaves no
+// goroutine.
+func TestReplayGivesUpOnACloser(t *testing.T) {
+	r := newCloseOnly()
+	t.Cleanup(func() { r.Close() }) // after the leak check
+	leakcheck.Check(t)
+	replayWithin(t, r)
+	if !r.wasClosed() {
+		t.Error("the stalled journal was not closed")
+	}
+}
+
+// TestReplayKeepsABareReaderItCannotUnblock feeds Replay a bare io.Reader
+// that blocks. Replay still ends with its context; the reading goroutine
+// ends only when the test releases the Read.
+func TestReplayKeepsABareReaderItCannotUnblock(t *testing.T) {
+	leakcheck.Check(t)
+	r := bare{release: make(chan struct{})}
+	t.Cleanup(func() { close(r.release) }) // before the leak check
+	replayWithin(t, r)
+}

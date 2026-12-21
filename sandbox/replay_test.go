@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"math/big"
 	"math/rand/v2"
@@ -229,42 +228,6 @@ func TestReplayHonoursItsContext(t *testing.T) {
 		t.Errorf("Replay returned after %v; the recorded call took %v and the context ended after %v", el, took, took/10)
 	}
 	t.Logf("recorded call took %v; the replay stopped after %v", took, el)
-}
-
-// TestReplayHonoursItsContextWhileTheJournalBlocks gives Replay a journal
-// that stops arriving partway, as a pipe or a network stream can. The replay
-// must still end with its context, not wait on the reader.
-func TestReplayHonoursItsContextWhileTheJournalBlocks(t *testing.T) {
-	leakcheck.Check(t)
-	cfg := sandbox.Config{Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`
-		export function add(a) { return a + 1; }
-	`)}})}
-	journal := record(t, cfg, func(sb sandbox.Sandbox) {
-		mustLoad(t, sb, "main.js")
-		call(t, sb, "add", 1)
-		call(t, sb, "add", 2)
-	})
-	pr, pw := io.Pipe()
-	defer pw.Close()
-	go pw.Write(journal[:bytes.LastIndexByte(journal[:len(journal)/2], '\n')+1])
-
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := sandbox.Replay(ctx, cfg, pr)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("Replay = %v; want context.DeadlineExceeded", err)
-		}
-	case <-time.After(5 * time.Second):
-		pw.Close()
-		<-done
-		t.Fatal("Replay waited 5s on a journal that stopped arriving, with a 200ms context")
-	}
 }
 
 // TestReplayOfRunEndedByItsContext checks a Run whose own context ends while

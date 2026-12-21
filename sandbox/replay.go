@@ -12,6 +12,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -98,6 +99,16 @@ func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Milliseco
 // before the run does is a Divergence whose Want is "the end of the
 // journal". A journal that cannot be read is an error, and so is ctx ending
 // first, which returns its cause.
+//
+// Replay reads the journal on a goroutine of its own, so a journal that
+// blocks never holds the replay, and ctx still ends it. The caller owns the
+// journal, and Replay never closes it or changes it, except when Replay
+// returns with a Read of it still in progress 50ms later. Then, to end the
+// goroutine in that Read, it sets a read deadline in the past if the
+// journal has SetReadDeadline (a net.Conn, or an *os.File pipe) and that
+// succeeds, and otherwise closes the journal if it is an io.Closer, and
+// waits up to 500ms for the Read to return. Only a journal with neither
+// method keeps its Read, and the goroutine in it, after Replay returns.
 func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, error) {
 	r := newJournalReader(ctx, journal)
 	defer r.stop()
@@ -686,15 +697,23 @@ func (r replayRand) Uint64() uint64 {
 
 // journalReader reads a journal on a goroutine of its own, so that a reader
 // that blocks, such as a pipe, never blocks the owner goroutine and ctx ends
-// the replay. A Read that never returns keeps that goroutine, because no
-// io.Reader can be cancelled.
+// the replay. When Replay returns with a Read still in progress, stop gives
+// it readGrace and then unblocks it if the reader allows (see giveUp). A
+// bare io.Reader whose Read never returns keeps that goroutine.
 type journalReader struct {
 	ctx     context.Context
+	src     io.Reader
 	chunks  chan readResult
-	done    chan struct{}
+	done    chan struct{} // closed by stop
+	exited  chan struct{} // closed when the reading goroutine returns
+	reading atomic.Bool   // the goroutine is inside src.Read
 	pending []byte
 	err     error
 }
+
+// readGrace is how long Replay, once it is done, lets a Read in progress
+// finish before it unblocks it.
+const readGrace = 50 * time.Millisecond
 
 type readResult struct {
 	b   []byte
@@ -702,11 +721,14 @@ type readResult struct {
 }
 
 func newJournalReader(ctx context.Context, r io.Reader) *journalReader {
-	j := &journalReader{ctx: ctx, chunks: make(chan readResult), done: make(chan struct{})}
+	j := &journalReader{ctx: ctx, src: r, chunks: make(chan readResult), done: make(chan struct{}), exited: make(chan struct{})}
 	go func() {
+		defer close(j.exited)
 		for {
 			b := make([]byte, 64<<10)
+			j.reading.Store(true)
 			n, err := r.Read(b)
+			j.reading.Store(false)
 			select {
 			case j.chunks <- readResult{b[:n], err}:
 			case <-j.done:
@@ -737,5 +759,25 @@ func (j *journalReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// stop ends the reading goroutine once its current Read returns.
-func (j *journalReader) stop() { close(j.done) }
+// stop ends the reading goroutine. A goroutine waiting to hand over a chunk
+// returns at once. One still inside Read after readGrace is unblocked if the
+// reader allows, and given up to journalStall to return.
+func (j *journalReader) stop() {
+	close(j.done)
+	grace := time.NewTimer(readGrace)
+	defer grace.Stop()
+	select {
+	case <-j.exited:
+		return
+	case <-grace.C:
+	}
+	if !j.reading.Load() || !giveUp(j.src, false) {
+		return
+	}
+	wait := time.NewTimer(journalStall)
+	defer wait.Stop()
+	select {
+	case <-j.exited:
+	case <-wait.C:
+	}
+}
