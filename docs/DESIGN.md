@@ -127,6 +127,11 @@ type Host interface {
     // through the completions channel. work's ctx ends on Close or poisoning.
     // A panic in work poisons the sandbox, as a panic in a host function does.
     Go(work func(ctx context.Context) (any, error)) ekuma.Value
+    // Cleanup runs f once on the owner goroutine when the sandbox is closed or
+    // poisoned, before Close (or the poisoning call) returns, newest first.
+    Cleanup(f func())
+    // NextTimer reports when the earliest pending timer is due.
+    NextTimer() (time.Time, bool)
 }
 
 func New(cfg Config) (Sandbox, error)
@@ -203,7 +208,9 @@ The behaviour that makes this safe:
 - **Cleanup follows the sandbox.** Pending operations are cancelled when the sandbox closes or is poisoned, and locks and permits it holds are released.
 - **`select` is one Go `select`.** Racing two `recv()` promises would let the loser still consume a message, so selecting is a single operation.
 - **Handles are scoped.** A handle from another sandbox is rejected; sharing happens only through `Grant` on the Go side.
-- **Everything is limited.** Handle count, element count and bytes are charged against `Limits`, and exceeding them throws into JavaScript.
+- **Everything is limited.** Handle count, element count and bytes of the primitives a sandbox allocates are charged against `Limits`, and exceeding them throws into JavaScript. Granted primitives are not charged, because Go owns their contents.
+- **Un-awaited operations run concurrently.** Two `send` calls that are not awaited are two goroutines, so they may arrive in either order, as in Go. Awaiting each keeps the order.
+- **Ended sandboxes give back WaitGroup adds.** A sandbox's unmatched `add` counts are taken off when it ends, and as many later `Done` calls pass without effect, so a Go worker that finishes the handed-off work does not panic.
 
 ### Source (L2)
 
@@ -253,7 +260,7 @@ The interfaces above leave these behaviours open. Each is a decision for v1, and
 | Compile cache | Keyed by module name and source version; compiled unbound modules are shared by all sandboxes in a process, and `Config.Cache` overrides it. A new version is a cache miss. |
 | `gostd` kinds | `json` (the default), `int64`, `float64`, `string`, `bool` and `bytes`. A value of the wrong kind throws `TypeError`. |
 | `gostd` handles | `free()` and `[Symbol.dispose]` release a handle. A double free is a no-op, and use after free throws `TypeError`. |
-| `gostd` blocking calls | Reject with `GoCancelled` when the sandbox closes or is poisoned, and with `GoContextDone` when an optional `{ ctx }` argument is cancelled. |
+| `gostd` blocking calls | Reject with `GoCancelled` when their handle is freed; when the sandbox closes or is poisoned they stop and release what they hold. Reject with `GoContextDone` when an optional `{ ctx }` argument is cancelled. |
 | `gostd` method names | RWMutex: `rLock`, `rUnlock`, `lock`, `unlock`, `tryRLock`, `tryLock`. WaitGroup: `add`, `done`, `wait`. Once: `do(fn)`. Context: `cancel`, `withTimeout(ms)`, `done`. The `s[i]` and `m.key` sugar is `go.indexed(handle)`, added only if the M0 `Proxy` check passes. |
 | Sandbox pool | Not in the library for v1. The example pool serves one entry module at one source version and recycles after 1,000 calls or on any error. |
 | Repo, licence, tests | One Go module at the repo root with `examples/` inside it. SPDX header on every file, MIT licence unless the owner says otherwise. `go vet ./...` and `go test -race ./...` must pass, with Ekuma pinned to a commit in `go.mod`. |
@@ -406,11 +413,11 @@ for tick := 0; tick < 600; tick++ {
 
 ```js
 // game/main.js
-import { spawn } from "game:world";
+import { spawn } from "game:world"; // spawn takes one argument, like every host function
 
 let wave = 0;
 export function update({ dt }) {
-  if (performance.now() > (wave + 1) * 5000) spawn("slime", Math.floor(Math.random() * 10), ++wave);
+  if (performance.now() > (wave + 1) * 5000) spawn({ kind: "slime", x: Math.floor(Math.random() * 10), wave: ++wave });
 }
 ```
 
@@ -551,7 +558,7 @@ Six milestones, each ending in something that runs. M0 comes first because it se
 | M1 Platform and host | `platform`, `host` builder, JSON bridge, `.d.ts` output | A typed Go binding is called from JavaScript, and its generated `.d.ts` type-checks against a sample script |
 | M2 gostd | Slices, maps, channels, mutexes, semaphores, RWMutex, WaitGroup, Once, context, typed kinds, `select`, limits and cleanup on close | The worker-pool example runs; a Go goroutine reads a granted channel that JS writes to; closing a sandbox releases a held lock and cancels a pending `recv()` |
 | M3 Source, limits and CLI | `source` (dir, `embed.FS`, S3), `limits`, `ajar run`, `call`, `check`, `types`, `test` | `ajar test` advances a fake clock to fire a 10-second interval; `ajar types` output satisfies a TypeScript check of the examples |
-| M4 Examples | `examples/` with actors, handlers, hooks and the tick loop, each built only on public packages | Each example runs from its own `go run`, imports nothing internal, and has a test |
+| M4 Examples | `examples/` with actors, handlers, hooks and the tick loop, each built only on public packages; `.d.ts` for granted primitives typed by their Go element types | Each example runs from its own `go run`, imports nothing internal, and has a test |
 | M5 Hardening | Child-process helper with memory limits, record and replay, optional Ekuma patches | A memory-hungry script is killed without affecting other sandboxes; a recorded run replays identically |
 
 ## Assumptions to verify and open questions
@@ -566,6 +573,8 @@ The statements about Ekuma here first came from reading its source and examples.
 - [x] That a cancelled call leaves the VM poisoned and nothing else, so replacement is safe (yes; M0-REPORT item 6)
 - [x] That host functions can be attached to an object through `SetHostData`, so a `gostd` handle’s methods can find their Go value (yes; a `Proxy` hides it; M0-REPORT item 7)
 - [x] Whether `for await` works over a host-provided async iterator, and that `using` calls `[Symbol.dispose]` on a handle wrapper (both work; M0-REPORT item 8)
+
+Later enhancements, after M5: `ajar init` and `ajar repl`.
 
 Open questions:
 
