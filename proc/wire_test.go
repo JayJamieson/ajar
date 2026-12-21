@@ -229,6 +229,15 @@ func TestWireErrorRoundTrip(t *testing.T) {
 	}
 }
 
+// TestWireErrorCutsTextThatIsNotUTF8 checks that a Go error's text of
+// arbitrary bytes, such as a file's, is cut like any other.
+func TestWireErrorCutsTextThatIsNotUTF8(t *testing.T) {
+	w := encodeError(errors.New(strings.Repeat("\x80", 1<<20)))
+	if len(w.Text) > maxText+32 || !strings.HasSuffix(w.Text, " bytes cut]") {
+		t.Errorf("text of %d bytes, ending %q: want at most 64 KiB of it", len(w.Text), w.Text[max(0, len(w.Text)-20):])
+	}
+}
+
 // TestWireErrorCutsBigScriptErrors checks that an exception of any size
 // crosses as a *sandbox.ScriptError, cut, and that its text crosses once
 // with its fields rather than again on its own.

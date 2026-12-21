@@ -148,13 +148,14 @@ type wireError struct {
 const maxText = 64 << 10
 
 // cut returns s, cut to maxText bytes at a UTF-8 boundary with a note of how
-// much was cut.
+// much was cut. Text that is not UTF-8, as a Go error's may be, is cut at
+// most utf8.UTFMax bytes short.
 func cut(s string) string {
 	if len(s) <= maxText {
 		return s
 	}
 	i := maxText
-	for !utf8.RuneStart(s[i]) {
+	for i > maxText-utf8.UTFMax && !utf8.RuneStart(s[i]) {
 		i--
 	}
 	return fmt.Sprintf("%s… [%d bytes cut]", s[:i], len(s)-i)
