@@ -190,3 +190,31 @@ func TestJournalBehindItsWriterIsIncomplete(t *testing.T) {
 		t.Error("an incomplete journal has a close line")
 	}
 }
+
+// TestJournalWritesARequestServedDuringRun makes a call while Run waits on a
+// long timer, and expects the call in the written journal before Run ends.
+func TestJournalWritesARequestServedDuringRun(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	journal, logs := &logBuf{}, &logBuf{}
+	sb := newSandbox(t, sandbox.Config{
+		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`
+			export function hold() { setTimeout(() => console.log("running"), 20); setTimeout(() => {}, 60_000); }
+			export function f() { return 7; }
+		`)}}),
+		Log:     logs.logger(),
+		Journal: journal,
+	})
+	mustLoad(t, sb, "main.js")
+	call(t, sb, "hold")
+	runCtx, stop := context.WithCancel(ctx)
+	runDone := make(chan error, 1)
+	go func() { runDone <- sb.Run(runCtx) }()
+	waitFor(t, "Run to fire the first timer", func() bool { return strings.Contains(logs.String(), "running") })
+	call(t, sb, "f")
+	waitFor(t, "the call's result in the journal", func() bool { return strings.Contains(journal.String(), `"k":"done","n":4,"r":7`) })
+	stop()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run = %v; want context.Canceled", err)
+	}
+}

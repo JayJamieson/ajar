@@ -110,9 +110,7 @@ func (s *sandbox) handle(r *request, v via) {
 		switch {
 		case s.rec != nil:
 			s.rec.done(r)
-			if outer == nil {
-				s.rec.flush()
-			}
+			s.rec.flush()
 		case s.rep != nil:
 			s.rep.done(r)
 		}

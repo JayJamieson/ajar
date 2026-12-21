@@ -54,8 +54,9 @@ type Config struct {
 	// installer calls Host.Unreplayable.
 	//
 	// A goroutine of the sandbox's own writes the journal, in calls of at
-	// most 64 KiB, after each top-level request and whenever 64 KiB are
-	// waiting, so that a slow writer never delays the sandbox. A writer
+	// most 64 KiB, after each request, including those served while Run is
+	// active, and whenever 64 KiB are waiting, so that a slow writer never
+	// delays the sandbox. A writer
 	// 64 MiB behind fails the journal: recording stops there. Close waits
 	// for the writer to finish, unless a call to Write has not returned
 	// after 500ms; then Close reports the journal incomplete, and the
