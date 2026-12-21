@@ -29,7 +29,7 @@ type child struct {
 	cmd  *exec.Cmd
 	tap  *stderrTap
 
-	send     chan []byte   // frames to the writer goroutine, which owns the request pipe
+	send     chan frame    // frames to the writer goroutine, which owns the request pipe
 	stop     chan struct{} // closed to end the writer, which closes the request pipe so the child exits
 	stopOnce sync.Once
 
@@ -75,12 +75,11 @@ var _ sandbox.Sandbox = (*child)(nil)
 func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, error) {
 	init, err := marshalFrame(toChild{
 		Op:          opInit,
-		Params:      opts.Params,
 		Name:        opts.Name,
 		MemoryLimit: opts.MemoryLimit,
 		Grace:       opts.Grace,
 		LogLevel:    minLevel(opts.Log),
-	})
+	}, opts.Params)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +96,7 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 	c := &child{
 		opts:    opts,
 		tap:     newStderrTap(opts.Stderr),
-		send:    make(chan []byte),
+		send:    make(chan frame),
 		stop:    make(chan struct{}),
 		ready:   make(chan fromChild, 1),
 		closing: make(chan struct{}),
@@ -200,16 +199,12 @@ func (c *child) Load(ctx context.Context, entry string) error {
 // Call sends each argument's JSON text verbatim, so an argument that is not
 // JSON fails in the child's JSON.parse as it does in-process.
 func (c *child) Call(ctx context.Context, fn string, args ...json.RawMessage) (json.RawMessage, error) {
-	texts := make([]string, len(args))
-	size := 0
+	sizes := make([]int, len(args))
+	payload := make([][]byte, len(args))
 	for i, a := range args {
-		texts[i] = string(a)
-		size += len(a)
+		sizes[i], payload[i] = len(a), a
 	}
-	if size > maxFrame {
-		return nil, &frameSizeError{size: size}
-	}
-	return c.do(ctx, toChild{Op: opCall, Fn: fn, Args: texts})
+	return c.do(ctx, toChild{Op: opCall, Fn: fn, Args: sizes}, payload...)
 }
 
 func (c *child) Run(ctx context.Context) error {
@@ -235,8 +230,9 @@ func (c *child) state() error {
 // do sends one request and waits for its answer. A request whose context
 // ends before it is sent returns the context's cause and poisons nothing, as
 // in-process. Once it is sent, the context's end is sent after it, and a
-// Load or Call that is not answered Grace later is killed.
-func (c *child) do(ctx context.Context, f toChild) (json.RawMessage, error) {
+// Load or Call that is not answered Grace later is killed. The writer is
+// done with the payload by the time do returns.
+func (c *child) do(ctx context.Context, f toChild, payload ...[]byte) (json.RawMessage, error) {
 	if err := c.state(); err != nil {
 		return nil, err
 	}
@@ -261,7 +257,7 @@ func (c *child) do(ctx context.Context, f toChild) (json.RawMessage, error) {
 			return nil, context.Cause(ctx)
 		}
 	}
-	b, err := marshalFrame(f)
+	b, err := marshalFrame(f, payload...)
 	if err != nil {
 		c.forget(f.ID)
 		return nil, err
@@ -356,8 +352,8 @@ func (c *child) write(w *os.File) {
 	defer w.Close()
 	for {
 		select {
-		case b := <-c.send:
-			w.Write(b)
+		case f := <-c.send:
+			f.writeTo(w)
 		case <-c.stop:
 			return
 		}
@@ -407,7 +403,8 @@ func (c *child) wait(r *os.File) {
 func (c *child) serveReplies(r io.Reader) error {
 	for {
 		var f fromChild
-		if err := readFrame(r, &f); err != nil {
+		payload, err := readFrame(r, &f)
+		if err != nil {
 			if errors.Is(err, errBadFrame) {
 				return err
 			}
@@ -422,21 +419,21 @@ func (c *child) serveReplies(r io.Reader) error {
 		case f.Op == opStart && c.deadline > 0:
 			c.armKill(f.ID, saturatingAdd(c.deadline, c.opts.Grace), &killed{cause: sandbox.ErrDeadline, grace: c.opts.Grace})
 		case f.Op == opDone:
-			if err := c.answer(f); err != nil {
+			if err := c.answer(f, payload); err != nil {
 				return err
 			}
 		case f.Op == opLog:
-			c.emit(f.Record)
+			c.emit(payload)
 		default:
 			return fmt.Errorf("%w: unexpected %q frame", errBadFrame, f.Op)
 		}
 	}
 }
 
-// answer hands a done frame to its request. A closed error means the child
-// is shutting down, because the parent closed the request pipe; finish
-// answers that request once the child has exited.
-func (c *child) answer(f fromChild) error {
+// answer hands a done frame and its result to its request. A closed error
+// means the child is shutting down, because the parent closed the request
+// pipe; finish answers that request once the child has exited.
+func (c *child) answer(f fromChild, result json.RawMessage) error {
 	if f.Err != nil && f.Err.Kind == kindClosed {
 		return nil
 	}
@@ -467,7 +464,7 @@ func (c *child) answer(f fromChild) error {
 			err = c.setPoison(p)
 		}
 	}
-	w.reply <- answer{result: f.Result, err: err}
+	w.reply <- answer{result: result, err: err}
 	return nil
 }
 
@@ -541,7 +538,7 @@ func stopTimers(w *waiting) {
 
 // emit re-emits one of the child's slog.JSONHandler records on Options.Log,
 // with the child's time, level, message and attributes in their order.
-func (c *child) emit(raw json.RawMessage) {
+func (c *child) emit(raw []byte) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {

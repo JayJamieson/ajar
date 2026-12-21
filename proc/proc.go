@@ -55,8 +55,9 @@
 //     clock in the parent cannot move the child's time, and a host function
 //     cannot reach the parent's state.
 //   - Console records reach Options.Log with the child's times.
-//   - A request, or a result, whose JSON is over 64 MiB fails without
-//     reaching the other side, and the sandbox stays usable.
+//   - A request, or a result, over 64 MiB fails without reaching the other
+//     side, and the sandbox stays usable. Arguments and results cross byte
+//     for byte, and a result costs the parent one copy.
 //   - It costs a process. On linux/amd64 a small child took 9 to 17 ms to
 //     start, kept about 16 MiB resident, and answered a Call in about
 //     150 µs against 25 µs in-process.

@@ -19,21 +19,25 @@ import (
 
 // The wire protocol. The parent writes frames to the child's fd 3 and reads
 // the child's frames from its fd 4, so stdout and stderr stay free for the
-// program's own output. A frame is a 4-byte big-endian length and that many
-// bytes of JSON. The reader checks the length before it allocates, so a
-// child cannot make the parent allocate more than maxFrame for one frame: a
-// longer frame is a protocol error, and the parent kills the child.
+// program's own output. A frame is two 4-byte big-endian lengths, then that
+// many bytes of JSON and that many bytes of payload. The payload is the
+// consumer's or the script's own bytes, passed through unchanged: the init
+// frame's Params, a call's arguments one after another, a done frame's
+// result, or a log frame's record. The reader checks the lengths before it
+// allocates, and allocates a frame once, so a child cannot make the parent
+// allocate more than maxFrame for one frame: a longer frame is a protocol
+// error, and the parent kills the child.
 //
 //	parent -> child                          child -> parent
-//	{"op":"init","params":…,"name":…,        {"op":"hello"}                 Main has started
+//	{"op":"init","name":…,                   {"op":"hello"}                 Main has started
 //	 "memoryLimit":268435456,"grace":…}      {"op":"ready","deadline":5000000000}
-//	                                         {"op":"ready","err":{…}}       then exits 1
+//	 + Params                                {"op":"ready","err":{…}}       then exits 1
 //	{"op":"load","id":1,"entry":"main.js",   {"op":"start","id":1}          when it has a deadline
 //	 "within":1500000000}                    {"op":"done","id":1}
-//	{"op":"call","id":2,"fn":"tick",         {"op":"done","id":2,"result":{"n":1}}
-//	 "args":["{\"dt\":16}"]}                 {"op":"done","id":2,"err":{…}}
-//	{"op":"run","id":3}                      {"op":"log","record":{"time":…,"level":"INFO",
-//	{"op":"cancel","id":2}                    "msg":"hi","sandbox":"acme"}}
+//	{"op":"call","id":2,"fn":"tick",         {"op":"done","id":2} + {"n":1}
+//	 "args":[8]} + {"dt":16}                 {"op":"done","id":2,"err":{…}}
+//	{"op":"run","id":3}                      {"op":"log"} + {"time":…,"level":"INFO",
+//	{"op":"cancel","id":2}                    "msg":"hi","sandbox":"acme"}
 //	end of file: Close
 //
 // The child serves load and call frames one at a time in the order they
@@ -63,17 +67,18 @@ type toChild struct {
 	Op string `json:"op"`
 	ID uint64 `json:"id,omitempty"`
 
-	// init
-	Params      json.RawMessage `json:"params,omitempty"`
-	Name        string          `json:"name,omitempty"`
-	MemoryLimit int64           `json:"memoryLimit,omitempty"`
-	Grace       time.Duration   `json:"grace,omitempty"`
-	LogLevel    slog.Level      `json:"logLevel,omitempty"`
+	// init; the payload is Options.Params
+	Name        string        `json:"name,omitempty"`
+	MemoryLimit int64         `json:"memoryLimit,omitempty"`
+	Grace       time.Duration `json:"grace,omitempty"`
+	LogLevel    slog.Level    `json:"logLevel,omitempty"`
 
-	// load, call
-	Entry string   `json:"entry,omitempty"`
-	Fn    string   `json:"fn,omitempty"`
-	Args  []string `json:"args,omitempty"` // each argument's JSON text, verbatim, so that text which is not JSON fails in the child as it does in-process
+	// load, call; a call's payload is its arguments' JSON text, verbatim,
+	// so that text which is not JSON fails in the child as it does
+	// in-process
+	Entry string `json:"entry,omitempty"`
+	Fn    string `json:"fn,omitempty"`
+	Args  []int  `json:"args,omitempty"` // the length of each argument in the payload
 
 	// load, call, run: the time left before the caller's context deadline,
 	// when it has one. The child ends the request then with its own timer, so
@@ -81,14 +86,13 @@ type toChild struct {
 	Within time.Duration `json:"within,omitempty"`
 }
 
-// fromChild is a frame from the child.
+// fromChild is a frame from the child. A done frame's payload is its
+// result, and a log frame's is one slog.JSONHandler record.
 type fromChild struct {
-	Op       string          `json:"op"`
-	ID       uint64          `json:"id,omitempty"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Err      *wireError      `json:"err,omitempty"`
-	Deadline time.Duration   `json:"deadline,omitempty"` // ready: the child's Limits.Deadline
-	Record   json.RawMessage `json:"record,omitempty"`   // log: one slog.JSONHandler record
+	Op       string        `json:"op"`
+	ID       uint64        `json:"id,omitempty"`
+	Err      *wireError    `json:"err,omitempty"`
+	Deadline time.Duration `json:"deadline,omitempty"` // ready: the child's Limits.Deadline
 }
 
 // Error kinds on the wire.
@@ -237,50 +241,70 @@ type textError struct {
 func (e *textError) Error() string { return e.text }
 func (e *textError) Unwrap() error { return e.err }
 
-// writeFrame writes v as one frame, with a single Write.
-func writeFrame(w io.Writer, v any) error {
-	b, err := marshalFrame(v)
-	if err != nil {
-		return err
-	}
-	_, err = w.Write(b)
-	return err
-}
+// frame is one frame's bytes, written in order: its lengths and JSON, then
+// the pieces of its payload, which are not copied.
+type frame [][]byte
 
-// marshalFrame returns v as a frame, or an error if it is over maxFrame.
-func marshalFrame(v any) ([]byte, error) {
+// marshalFrame returns v and its payload as a frame, or an error if the
+// frame is over maxFrame.
+func marshalFrame(v any, payload ...[]byte) (frame, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > maxFrame {
-		return nil, &frameSizeError{size: len(b)}
+	size := 0
+	for _, p := range payload {
+		size += len(p)
 	}
-	return append(binary.BigEndian.AppendUint32(make([]byte, 0, 4+len(b)), uint32(len(b))), b...), nil
+	if len(b)+size > maxFrame {
+		return nil, &frameSizeError{size: len(b) + size}
+	}
+	head := make([]byte, 8, 8+len(b))
+	binary.BigEndian.PutUint32(head, uint32(len(b)))
+	binary.BigEndian.PutUint32(head[4:], uint32(size))
+	return append(frame{append(head, b...)}, payload...), nil
 }
 
-// readFrame reads one frame into v, refusing one over maxFrame before it
-// allocates it.
-func readFrame(r io.Reader, v any) error {
-	var h [4]byte
+// writeTo writes the frame. A frame must not be written from two goroutines
+// at once.
+func (f frame) writeTo(w io.Writer) error {
+	for _, b := range f {
+		if _, err := w.Write(b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readFrame reads one frame into v and returns its payload, or nil if it has
+// none. It refuses a frame over maxFrame before it allocates it, and
+// allocates it once: the payload shares that allocation.
+func readFrame(r io.Reader, v any) ([]byte, error) {
+	var h [8]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return err
+		return nil, err
 	}
-	n := binary.BigEndian.Uint32(h[:])
+	n, m := uint64(binary.BigEndian.Uint32(h[:4])), uint64(binary.BigEndian.Uint32(h[4:]))
 	if n > maxFrame {
-		return fmt.Errorf("%w: %d bytes is over the limit of %d", errBadFrame, n, maxFrame)
+		return nil, fmt.Errorf("%w: %d bytes is over the limit of %d", errBadFrame, n, maxFrame)
 	}
-	b := make([]byte, n)
+	if n+m > maxFrame {
+		return nil, fmt.Errorf("%w: %d bytes is over the limit of %d", errBadFrame, n+m, maxFrame)
+	}
+	b := make([]byte, n+m)
 	if _, err := io.ReadFull(r, b); err != nil {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
-		return err
+		return nil, err
 	}
-	if err := json.Unmarshal(b, v); err != nil {
-		return fmt.Errorf("%w: %v", errBadFrame, err)
+	if err := json.Unmarshal(b[:n], v); err != nil {
+		return nil, fmt.Errorf("%w: %v", errBadFrame, err)
 	}
-	return nil
+	if m == 0 {
+		return nil, nil
+	}
+	return b[n : n+m : n+m], nil
 }
 
 // errBadFrame matches the errors of a frame that breaks the protocol: one
@@ -291,5 +315,5 @@ var errBadFrame = errors.New("proc: bad frame")
 type frameSizeError struct{ size int }
 
 func (e *frameSizeError) Error() string {
-	return fmt.Sprintf("proc: %d bytes of JSON is over the frame limit of %d", e.size, maxFrame)
+	return fmt.Sprintf("proc: %d bytes is over the frame limit of %d", e.size, maxFrame)
 }

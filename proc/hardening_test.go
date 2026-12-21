@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -395,4 +396,56 @@ func TestChildWhoseHelperHoldsThePipes(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("New has not returned 5s after the child exited, with Grace 200ms; helper %s holds the reply pipe", strings.TrimSpace(out.String()))
 	}
+}
+
+// A child's result costs the parent the result itself and no copy of it.
+// Measured, a 60 MiB result grew the parent's heap by 120 MiB at its peak
+// when the result crossed inside the frame's JSON, and by 60 MiB as the
+// frame's payload.
+func TestResultCostsTheParentOneCopy(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{})
+	sbtest.Load(t, sb, "main.js")
+	const size = 32 << 20
+	var out json.RawMessage
+	grew := peakHeapGrowth(t, func() {
+		var err error
+		if out, err = sb.Call(sbtest.Context(t), "big", sbtest.Args(t, size)...); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Logf("a %d MiB result grew the parent's heap by %d MiB at its peak", len(out)>>20, grew>>20)
+	if grew > size*3/2 {
+		t.Errorf("the parent's heap grew by %d MiB for a %d MiB result", grew>>20, size>>20)
+	}
+}
+
+// peakHeapGrowth returns how far the heap grew above its size before f, at
+// its highest while f ran, sampled every 100 µs.
+func peakHeapGrowth(t *testing.T, f func()) int64 {
+	t.Helper()
+	runtime.GC()
+	before := heapBytes()
+	peak := before
+	stop := make(chan struct{})
+	sampled := make(chan struct{})
+	go func() {
+		defer close(sampled)
+		for {
+			peak = max(peak, heapBytes())
+			select {
+			case <-stop:
+				return
+			case <-time.After(100 * time.Microsecond):
+			}
+		}
+	}()
+	func() {
+		defer func() {
+			close(stop)
+			<-sampled
+		}()
+		f()
+	}()
+	return int64(peak) - int64(before)
 }

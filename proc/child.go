@@ -42,7 +42,8 @@ type server struct {
 // job is one request in the child.
 type job struct {
 	f       toChild
-	ctx     context.Context // ended with *parentContext when the parent's context ends
+	args    []json.RawMessage // a call's arguments
+	ctx     context.Context   // ended with *parentContext when the parent's context ends
 	cancel  context.CancelCauseFunc
 	release func()
 	queued  bool
@@ -62,7 +63,8 @@ func serveChild(build Builder) int {
 	syscall.CloseOnExec(4)
 	in, out := os.NewFile(3, "proc requests"), os.NewFile(4, "proc replies")
 	var ini toChild
-	if err := readFrame(in, &ini); err != nil || ini.Op != opInit {
+	params, err := readFrame(in, &ini)
+	if err != nil || ini.Op != opInit {
 		fmt.Fprintf(os.Stderr, "proc: %s is set, but no init frame came on fd 3 (%v); only proc.New should start this program with it\n", childEnv, err)
 		return 2
 	}
@@ -76,7 +78,7 @@ func serveChild(build Builder) int {
 		s.send(fromChild{Op: opReady, Err: encodeError(err)})
 		return 1
 	}
-	cfg, err := callBuilder(build, ini.Params)
+	cfg, err := callBuilder(build, params)
 	if err == nil {
 		if cfg.Name == "" {
 			cfg.Name = ini.Name
@@ -139,12 +141,22 @@ func callBuilder(build Builder, params json.RawMessage) (cfg sandbox.Config, err
 func (s *server) read(in io.Reader) {
 	for {
 		var f toChild
-		if err := readFrame(in, &f); err != nil {
+		payload, err := readFrame(in, &f)
+		if err != nil {
 			return
 		}
 		switch f.Op {
-		case opLoad, opCall, opRun:
-			s.enqueue(f)
+		case opLoad, opRun:
+			s.enqueue(f, nil)
+		case opCall:
+			args := make([]json.RawMessage, len(f.Args))
+			for i, n := range f.Args {
+				if n < 0 || n > len(payload) {
+					return
+				}
+				args[i], payload = json.RawMessage(payload[:n:n]), payload[n:]
+			}
+			s.enqueue(f, args)
 		case opCancel:
 			s.mu.Lock()
 			j := s.jobs[f.ID]
@@ -160,8 +172,8 @@ func (s *server) read(in io.Reader) {
 // parent sends cancel or Within passes. If that happens while it is still
 // queued, it is answered at once and never run, as a request whose context
 // ends while it waits for the owner goroutine is in-process.
-func (s *server) enqueue(f toChild) {
-	j := &job{f: f, queued: true}
+func (s *server) enqueue(f toChild, args []json.RawMessage) {
+	j := &job{f: f, args: args, queued: true}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	stopDeadline := context.CancelFunc(func() {})
 	if f.Within > 0 {
@@ -236,12 +248,8 @@ func (s *server) dispatch() {
 			s.started(j)
 			s.answer(j, nil, s.sb.Load(j.ctx, j.f.Entry))
 		case opCall:
-			args := make([]json.RawMessage, len(j.f.Args))
-			for i, a := range j.f.Args {
-				args[i] = json.RawMessage(a)
-			}
 			s.started(j)
-			res, err := s.sb.Call(j.ctx, j.f.Fn, args...)
+			res, err := s.sb.Call(j.ctx, j.f.Fn, j.args...)
 			s.answer(j, res, err)
 		}
 	}
@@ -265,12 +273,7 @@ func (s *server) answer(j *job, res json.RawMessage, err error) {
 	delete(s.jobs, j.f.ID)
 	s.mu.Unlock()
 	j.release()
-	serr := error(nil)
-	if len(res) > maxFrame {
-		serr = &frameSizeError{size: len(res)}
-	} else {
-		serr = s.send(fromChild{Op: opDone, ID: j.f.ID, Result: res, Err: encodeError(err)})
-	}
+	serr := s.send(fromChild{Op: opDone, ID: j.f.ID, Err: encodeError(err)}, res)
 	if _, ok := errors.AsType[*frameSizeError](serr); ok {
 		s.send(fromChild{Op: opDone, ID: j.f.ID, Err: encodeError(fmt.Errorf("proc: the result is too big to return: %w", serr))})
 	}
@@ -278,14 +281,14 @@ func (s *server) answer(j *job, res json.RawMessage, err error) {
 
 // send writes one frame to the parent. A write error means the parent has
 // gone, which the reader finds out as end of file.
-func (s *server) send(f fromChild) error {
-	b, err := marshalFrame(f)
+func (s *server) send(f fromChild, payload ...[]byte) error {
+	b, err := marshalFrame(f, payload...)
 	if err != nil {
 		return err
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	s.out.Write(b)
+	b.writeTo(s.out)
 	return nil
 }
 
@@ -294,6 +297,6 @@ func (s *server) send(f fromChild) error {
 type logFrames struct{ s *server }
 
 func (l logFrames) Write(p []byte) (int, error) {
-	l.s.send(fromChild{Op: opLog, Record: p})
+	l.s.send(fromChild{Op: opLog}, p)
 	return len(p), nil
 }
