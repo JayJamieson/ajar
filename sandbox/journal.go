@@ -7,7 +7,10 @@ package sandbox
 // goroutine when it consumes an input or makes a decision, in that order.
 // Field k names the event:
 //
-//	hdr     v, name, limits    first line: format version 1, the sandbox's name and limits
+//	hdr     v, name, limits, tz, locale
+//	                           first line: format version 1, the sandbox's name and
+//	                           limits, and the time zone and, with Intl, the default
+//	                           locale that its VM took from the host
 //	ready   mods               setup finished; the host modules it defined, sorted
 //	mod     name, data         a source module was opened at version data
 //	now     t, z, zo           a clock reading, in Unix nanoseconds; when its location
@@ -56,6 +59,7 @@ import (
 	mrand "math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -112,6 +116,8 @@ type event struct {
 	V      int             `json:"v,omitempty"`
 	Name   string          `json:"name,omitempty"`
 	Limits *limits.Call    `json:"limits,omitempty"`
+	TZ     string          `json:"tz,omitempty"`
+	Locale string          `json:"locale,omitempty"`
 	Mods   []string        `json:"mods,omitempty"`
 	Data   string          `json:"data,omitempty"`
 	T      int64           `json:"t,omitempty"`
@@ -358,6 +364,29 @@ func (r *recorder) op(c completion, v via) {
 	}
 	r.emit(e)
 }
+
+// header is the journal's first line. It runs JavaScript in vm, which must
+// be fresh, to read the time zone and default locale that vm took from the
+// host.
+func (r *recorder) header(ctx context.Context, vm *ekuma.VM, name string, l *limits.Call) error {
+	u, err := hostProbe()
+	if err != nil {
+		return err
+	}
+	v, err := vm.BindScript(u).Evaluate(ctx)
+	if err != nil {
+		return fmt.Errorf("sandbox: reading the host's time zone and locale: %w", err)
+	}
+	e := event{K: kHdr, V: journalVersion, Name: name, Limits: l}
+	e.TZ, e.Locale, _ = strings.Cut(v.String(), " ")
+	r.emit(e)
+	return nil
+}
+
+var hostProbe = sync.OnceValues(func() (*ekuma.UnboundScript, error) {
+	return ekuma.ParseUnboundScript(context.Background(), "ajar:journal/host",
+		`Temporal.Now.timeZoneId() + " " + (typeof Intl === "object" ? new Intl.DateTimeFormat().resolvedOptions().locale : "")`)
+})
 
 func moduleNames(m map[string]*ekuma.Module) []string {
 	names := make([]string, 0, len(m))

@@ -178,7 +178,6 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 		s.rec = newRecorder(cfg.Journal)
 		s.cfg.Clock = recClock{cfg.Clock, s.rec}
 		s.cfg.Rand = recRand{cfg.Rand, randSource(cfg.Rand), s.rec}
-		s.rec.emit(event{K: kHdr, V: journalVersion, Name: cfg.Name, Limits: &cfg.Limits})
 	}
 	s.life, s.endLife = context.WithCancelCause(context.Background())
 	ready := make(chan error, 1)

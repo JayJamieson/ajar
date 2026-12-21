@@ -15,6 +15,7 @@ import (
 
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
+	"github.com/hajimehoshi/ekuma"
 )
 
 // TestReviewReplayAcrossTimeZones records a run in one process with
@@ -22,9 +23,22 @@ import (
 // local-time methods read the host's zone (time.Local), which Ekuma uses
 // unless VM.SetTimeZone is called and which the journal does not record, so
 // an unchanged run replays as a divergence on a machine in another zone.
+//
+// stamp, a host function, formats a Host.Clock reading in its own zone,
+// which is time.Local, so the replay must also read the clock in the
+// recording's zone.
 func TestReviewReplayAcrossTimeZones(t *testing.T) {
-	cfg := sandbox.Config{Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(
-		`export function f() { return [new Date(Date.UTC(2026, 0, 1)).getHours(), new Date(0).toString()]; }`)}})}
+	stamper := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "stamp", vm.FuncOf("stamp", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			return h.Clock().Now().Format("15 MST"), nil
+		}))
+	})
+	cfg := sandbox.Config{
+		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(
+			`export function f() { return [new Date(Date.UTC(2026, 0, 1)).getHours(), new Date(0).toString(), stamp()]; }`)}}),
+		Globals: []sandbox.Installer{stamper},
+	}
 	if file := os.Getenv("AJAR_REVIEW_TZ_JOURNAL"); file != "" {
 		switch os.Getenv("AJAR_REVIEW_TZ_MODE") {
 		case "record":

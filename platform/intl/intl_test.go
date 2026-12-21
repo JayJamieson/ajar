@@ -3,13 +3,16 @@
 package intl_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/platform/intl"
@@ -74,5 +77,80 @@ func TestDefaultGraphExcludesIntl(t *testing.T) {
 				t.Errorf("GOOS=%s: the default packages depend on %s", goos, dep)
 			}
 		}
+	}
+}
+
+// TestReplayInAnotherLocale records a run in one process whose host locale
+// is German and replays it in another whose locale is the C default, en-US.
+// The journal holds the recording's default locale, which the replay's VM
+// takes.
+func TestReplayInAnotherLocale(t *testing.T) {
+	leakcheck.Check(t)
+	cfg := sandbox.Config{
+		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(
+			`export function f() { return [(1234.5).toLocaleString(), new Intl.NumberFormat().resolvedOptions().locale]; }`)}}),
+		Globals: []sandbox.Installer{intl.Install("")},
+	}
+	if file := os.Getenv("AJAR_LOCALE_JOURNAL"); file != "" {
+		ctx := context.Background()
+		switch os.Getenv("AJAR_LOCALE_MODE") {
+		case "record":
+			var journal bytes.Buffer
+			cfg.Journal = &journal
+			sb, err := sandbox.New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := sb.Load(ctx, "main.js"); err != nil {
+				t.Fatal(err)
+			}
+			out, err := sb.Call(ctx, "f")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Println("RESULT", string(out))
+			if err := sb.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, journal.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		case "replay":
+			journal, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+			fmt.Println("REPLAY", err)
+		}
+		return
+	}
+	file := filepath.Join(t.TempDir(), "journal")
+	run := func(mode, lang string) string {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReplayInAnotherLocale$", "-test.count=1")
+		var env []string
+		for _, kv := range os.Environ() {
+			if k, _, _ := strings.Cut(kv, "="); k != "LC_ALL" && k != "LC_MESSAGES" && k != "LANG" {
+				env = append(env, kv)
+			}
+		}
+		cmd.Env = append(env, "AJAR_LOCALE_JOURNAL="+file, "AJAR_LOCALE_MODE="+mode, "LANG="+lang)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s with LANG=%s: %v\n%s", mode, lang, err, out)
+		}
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(l, "RESULT ") || strings.HasPrefix(l, "REPLAY ") {
+				return l
+			}
+		}
+		t.Fatalf("%s printed no result:\n%s", mode, out)
+		return ""
+	}
+	if got, want := run("record", "de_DE.UTF-8"), `RESULT ["1.234,5","de-DE"]`; got != want {
+		t.Fatalf("recorded %s; want %s", got, want)
+	}
+	if got := run("replay", "C"); got != "REPLAY <nil>" {
+		t.Errorf("replaying with LANG=C: %s", got)
 	}
 }

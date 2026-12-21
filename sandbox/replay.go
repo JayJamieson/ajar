@@ -67,7 +67,10 @@ func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Milliseco
 // same point. cfg gives the Source, Globals, Log and Cache, and Globals must
 // be the installers that were recorded, in the same order. Its Clock, Rand,
 // Limits and Journal are not used: the journal supplies the readings and the
-// limits. An empty Name means the recorded name.
+// limits. An empty Name means the recorded name. The VM takes the time zone
+// and default locale that the recording's VM took from its host, so the
+// replay must be able to load that zone: import time/tzdata where the system
+// has no zone database.
 //
 // A request that had a deadline when recorded, its context's or
 // Limits.Deadline, gets twice that time plus 250ms of real time in the
@@ -93,6 +96,7 @@ func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, erro
 	if err != nil {
 		return nil, err
 	}
+	p.hdr = hdr
 	if cfg.Name == "" {
 		cfg.Name = hdr.Name
 	}
@@ -122,6 +126,8 @@ type replayer struct {
 	armed    bool // the next event ends a request that stopped in JavaScript, whose context is already ended
 	last     time.Time
 	outcomes []Outcome
+	hdr      event
+	local    *time.Location // the recording's time.Local
 }
 
 type line struct {
@@ -424,6 +430,26 @@ func (p *replayer) request() *request {
 	return r
 }
 
+// hostDefaults gives vm the time zone and default locale that the recorded
+// VM took from its host.
+func (p *replayer) hostDefaults(vm *ekuma.VM) error {
+	p.local = time.Local
+	if p.hdr.TZ != "" {
+		loc, err := time.LoadLocation(p.hdr.TZ)
+		if err != nil {
+			return fmt.Errorf("sandbox: the journal's time zone: %w", err)
+		}
+		vm.SetTimeZone(loc)
+		p.local = loc
+	}
+	if p.hdr.Locale != "" {
+		if err := vm.SetLocale(p.hdr.Locale); err != nil {
+			return fmt.Errorf("sandbox: the journal's locale: %w", err)
+		}
+	}
+	return nil
+}
+
 // done checks what r returned against the journal.
 func (p *replayer) done(r *request) {
 	delete(p.active, r.n)
@@ -594,17 +620,17 @@ type replayClock struct{ p *replayer }
 func (c replayClock) Now() time.Time {
 	p := c.p
 	if e, ok := p.expect(kNow, nil, func() string { return "read the clock" }); ok {
-		p.last = time.Unix(0, e.T).In(zone(e.Zone, e.Offset))
+		p.last = time.Unix(0, e.T).In(zone(e.Zone, e.Offset, p.local))
 	}
 	return p.last
 }
 
 // zone is a location that formats the recorded instant as the recorded
-// reading did.
-func zone(name string, offset int) *time.Location {
+// reading did. local is the recording's time.Local.
+func zone(name string, offset int, local *time.Location) *time.Location {
 	switch {
 	case name == "":
-		return time.Local
+		return local
 	case name == "UTC" && offset == 0:
 		return time.UTC
 	}
