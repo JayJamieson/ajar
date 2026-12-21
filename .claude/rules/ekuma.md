@@ -18,10 +18,9 @@ ajar uses stock Ekuma through its public API only. Never fork it, patch it, vend
 
 To move the pin:
 
-1. Run `go get github.com/hajimehoshi/ekuma@<version>` and `go mod tidy`.
-2. Run `go run ./spike/m0probe`. It rechecks the behaviour listed below.
-3. Run `go test -race -p 2 ./...`.
-4. Update the table above, and fix any fact below that changed.
+1. Change the version in `go.mod` with `go get github.com/hajimehoshi/ekuma@<version>`, then run `go mod tidy`.
+2. Run the full suite, `AJAR_REQUIRE_TSC=1 go test -race -p 2 ./...`.
+3. Update the version and commit in the table above, and fix any fact below that changed.
 
 Ekuma's README says its Go API is unstable before v1, so expect signature changes on a move.
 

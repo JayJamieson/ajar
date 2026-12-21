@@ -1,7 +1,6 @@
 ---
 paths:
   - "proc/**"
-  - "spike/gcspanqueue/**"
 ---
 
 # proc
@@ -22,7 +21,7 @@ paths:
 - Only the child's fd 2 classifies its death. `Main` points `os.Stderr` and the `log` package at a dup of fd 1 and leaves fd 2 to the Go runtime, the race detector and cgo. A script that reaches the console or a logger can then neither forge a fatal line nor bury one.
 - The parent keeps the first line matching `^fatal error: `, `^runtime/cgo: `, `^SIGSEGV: ` or `^==\d+==ERROR: ThreadSanitizer`, up to 4 KiB.
 - For a child with a `MemoryLimit`, these also match `ErrMemoryLimit`: a Go or ThreadSanitizer out-of-memory message, `runtime/cgo: pthread_create failed`, and a SIGSEGV in `runtime.(*spanQueue).tryDrain`. A child the parent killed is never classified as out of memory.
-- The `tryDrain` rule works around a Go 1.27 bug. The green-tea GC does not check a failed `sysAlloc` in `newSpanSPMC`, and `tryDrain` then writes through a nil ring. It hit once in 48 memory deaths at 64 MiB. `spike/gcspanqueue` reproduces it without Ekuma, in 12 of 300 children, and in 0 of 300 with `GOEXPERIMENT=nogreenteagc`. It is [golang/go#82667](https://github.com/golang/go/issues/82667), fixed by CL 867802 for Go 1.29. Remove the rule once ajar's minimum Go has the fix. The fixed runtime throws `fatal error: out of memory allocating GC span queue`, which the out-of-memory rule already matches, and a test case covers that line.
+- The `tryDrain` rule works around a Go 1.27 bug. The green-tea GC does not check a failed `sysAlloc` in `newSpanSPMC`, and `tryDrain` then writes through a nil ring. It hit once in 48 memory deaths at 64 MiB. The upstream issue is [golang/go#82667](https://github.com/golang/go/issues/82667), fixed by CL 867802 for Go 1.29. Remove the rule once ajar's minimum Go has the fix. The fixed runtime throws `fatal error: out of memory allocating GC span queue`, which the out-of-memory rule already matches, and a test case covers that line.
 
 ## Lifecycle
 

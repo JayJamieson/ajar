@@ -49,7 +49,6 @@ Each layer depends only on the ones below it.
 | `internal/leakcheck`, `internal/sbtest`, `internal/tsctest` | Test helpers. The goroutine-leak check, sandbox script runners, and the `tsc` runner. |
 | `internal/safelog` | Wraps a `slog.Logger` so a panicking handler drops its record instead of crashing the program. |
 | `examples/` | Seven runnable programs that build larger models from the public packages. Not library code. |
-| `spike/` | Standalone measurement programs. `m0probe` checks the Ekuma behaviour ajar relies on. `gcspanqueue` reproduces a Go runtime bug that `proc` works around. |
 
 ## How a call flows
 
