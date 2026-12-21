@@ -16,6 +16,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/gostd"
 	"github.com/JayJamieson/ajar/host"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
@@ -270,6 +271,55 @@ func TestReplayOfRunEndedByItsContext(t *testing.T) {
 	}
 }
 
+// stopper installs stop(), which calls *cancel if it is set. Tests set it
+// while recording; a replay finds it nil.
+func stopper(cancel *func()) sandbox.Installer {
+	return sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "stop", vm.FuncOf("stop", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			if *cancel != nil {
+				(*cancel)()
+			}
+			return ekuma.Undefined(), nil
+		}))
+	})
+}
+
+// TestReplayOfACallStoppedBeforeItsFirstEvent stops a call in JavaScript
+// before it reads or reports anything, so its end follows its request in the
+// journal.
+func TestReplayOfACallStoppedBeforeItsFirstEvent(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	var cancel func()
+	cfg := sandbox.Config{
+		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { stop(); for (;;) {} }`)}}),
+		Globals: []sandbox.Installer{stopper(&cancel)},
+	}
+	var callErr error
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		callCtx, stop := context.WithCancel(ctx)
+		cancel = stop
+		_, callErr = sb.Call(callCtx, "f")
+		cancel = nil
+		stop()
+	})
+	if !errors.Is(callErr, sandbox.ErrPoisoned) || !errors.Is(callErr, context.Canceled) {
+		t.Fatalf("Call = %v; want the sandbox poisoned by context.Canceled", callErr)
+	}
+	if req, end := lineOf(t, journal, `"k":"req"`, `"name":"f"`), lineOf(t, journal, `"k":"end"`, `"at":"js"`); end != req+1 {
+		t.Fatalf("the end is on line %d, not right after the request on line %d:\n%s", end, req, journal)
+	}
+	outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if got := outcomes[len(outcomes)-1].Err; got == nil || got.Error() != callErr.Error() {
+		t.Errorf("replayed call = %v; recorded %v", got, callErr)
+	}
+}
+
 // TestReplayKeepsLogsAfterTheLastEvent has a host function log after its
 // effect, just before its call is stopped. Ekuma stops JavaScript only once
 // the function has returned, so the recording has the line and the replay
@@ -368,6 +418,40 @@ func TestReplayWhenGoWorkReadsTheClock(t *testing.T) {
 		t.Fatalf("Replay = %v; want a *Divergence", err)
 	}
 	t.Log(err)
+}
+
+// TestReplayKeepsTheClockZone has a host function on the owner goroutine
+// format a clock reading with its zone, which the replay must repeat.
+func TestReplayKeepsTheClockZone(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	stamper := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "stamp", vm.FuncOf("stamp", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			return h.Clock().Now().Format(time.RFC3339 + " MST"), nil
+		}))
+	})
+	for _, loc := range []*time.Location{time.UTC, time.FixedZone("NZDT", 13*3600), time.Local} {
+		t.Run(loc.String(), func(t *testing.T) {
+			cfg := sandbox.Config{
+				Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { return stamp(); }`)}}),
+				Globals: []sandbox.Installer{stamper},
+				Clock:   clock.NewFake(time.Date(2026, 12, 21, 9, 30, 0, 0, loc)),
+			}
+			var recorded string
+			journal := record(t, cfg, func(sb sandbox.Sandbox) {
+				mustLoad(t, sb, "main.js")
+				recorded = call(t, sb, "f")
+			})
+			outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+			if err != nil {
+				t.Fatalf("Replay: %v", err)
+			}
+			if got := string(outcomes[len(outcomes)-1].Result); got != recorded {
+				t.Errorf("replayed %s, recorded %s", got, recorded)
+			}
+		})
+	}
 }
 
 func TestReplayCatchesAnEditedResultAtTheHostCall(t *testing.T) {
