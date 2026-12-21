@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,8 +41,9 @@ import (
 type Option func(*options)
 
 type options struct {
-	modules []*host.Module
-	grant   map[string]any
+	modules    []*host.Module
+	grant      map[string]any
+	interrupts <-chan os.Signal
 }
 
 // WithModules adds host modules to every sandbox the CLI creates, and their
@@ -57,12 +59,19 @@ func WithGrants(grant map[string]any) Option {
 	return func(o *options) { o.grant = grant }
 }
 
+// withInterrupts gives Run the process's interrupts. The first one cancels
+// the command.
+func withInterrupts(ch <-chan os.Signal) Option {
+	return func(o *options) { o.interrupts = ch }
+}
+
 // Main runs the command line in os.Args and exits with its status. An
 // interrupt cancels the running command.
 func Main(opts ...Option) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	code := Run(ctx, os.Args[1:], os.Stdout, os.Stderr, opts...)
-	stop()
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	code := Run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, append(slices.Clip(opts), withInterrupts(interrupts))...)
+	signal.Stop(interrupts)
 	os.Exit(code)
 }
 
@@ -105,8 +114,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 		fmt.Fprintln(stderr, "ajar:", err)
 		return 1
 	}
-	c := &command{ctx: ctx, cfg: cfg, opts: &o, stdout: stdout, stderr: stderr}
 	cmd, rest := fl.Arg(0), fl.Args()[1:]
+	if o.interrupts != nil {
+		var stop func()
+		ctx, stop = cancelOnInterrupt(ctx, o.interrupts)
+		defer stop()
+	}
+	c := &command{ctx: ctx, cfg: cfg, opts: &o, stdout: stdout, stderr: stderr}
 	switch cmd {
 	case "init":
 		return c.init(rest)
@@ -124,6 +138,24 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 	fmt.Fprintf(stderr, "ajar: unknown command %q\n\n", cmd)
 	fl.Usage()
 	return 2
+}
+
+// cancelOnInterrupt returns a context that ends at the first interrupt, and
+// a function that releases it.
+func cancelOnInterrupt(ctx context.Context, interrupts <-chan os.Signal) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-interrupts:
+			cancel()
+		case <-done:
+		}
+	}()
+	return ctx, func() {
+		close(done)
+		cancel()
+	}
 }
 
 // command is one invocation.
