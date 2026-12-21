@@ -321,17 +321,21 @@ func (s *sandbox) stalled() bool {
 
 // ended returns the error for a step whose context ended, or whose sandbox
 // closed, while no JavaScript was running; the owner saw it at site at. Run
-// (serving) just stops; a Load or Call is poisoned.
+// (serving) just stops, and so does a Load waiting for its entry module's
+// fetch, which has run no JavaScript; a Load or Call is otherwise poisoned.
 func (s *sandbox) ended(ctx context.Context, serving bool, at endSite) error {
 	if s.rep != nil {
 		return s.rep.end()
 	}
-	if !serving {
+	if !serving && !s.fetching {
 		return s.stopped(ctx, at)
 	}
 	err := context.Cause(ctx)
-	if s.closed() {
+	switch {
+	case s.closed():
 		err = ErrClosed
+	case !serving && errors.Is(err, context.DeadlineExceeded):
+		err = ErrDeadline
 	}
 	s.journalEnd(at, err, false)
 	return err

@@ -62,42 +62,156 @@ func (c *Cache) module(ctx context.Context, name, version string, code []byte) (
 }
 
 // module returns the module record for a source path, creating it once per
-// sandbox as Ekuma's loader contract requires.
+// sandbox as Ekuma's loader contract requires. It reads the source on the
+// owner goroutine; Load fetches the entry module off it (see entryModule).
 func (s *sandbox) module(ctx context.Context, name string) (*ekuma.Module, error) {
 	if m, ok := s.modules[name]; ok {
 		return m, nil
 	}
+	if err := s.checkModule(name); err != nil {
+		return nil, err
+	}
+	f, err := s.fetch(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return s.bind(ctx, f)
+}
+
+// checkModule rejects a module name before anything is read.
+func (s *sandbox) checkModule(name string) error {
 	if s.cfg.Source == nil {
-		return nil, errors.New("sandbox: Config.Source is nil")
+		return errors.New("sandbox: Config.Source is nil")
 	}
 	if path.Ext(name) == "" {
-		return nil, fmt.Errorf("sandbox: module %q has no extension; import specifiers need one", name)
+		return fmt.Errorf("sandbox: module %q has no extension; import specifiers need one", name)
 	}
+	return nil
+}
+
+// fetched is a module read from the source and, unless it is JSON,
+// compiled: the part of loading a module that needs no VM.
+type fetched struct {
+	name, version string
+	json          []byte               // a JSON module's text
+	u             *ekuma.UnboundModule // a JavaScript module, compiled or from the cache
+}
+
+// fetch reads and compiles a module. It touches no VM, so it may run on any
+// goroutine.
+func (s *sandbox) fetch(ctx context.Context, name string) (*fetched, error) {
 	code, version, err := s.cfg.Source.Open(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: module %q: %w", name, err)
 	}
-	switch {
-	case s.rec != nil:
-		s.rec.emit(event{K: kMod, Name: name, Data: version})
-	case s.rep != nil:
-		s.rep.module(name, version)
-	}
-	var m *ekuma.Module
+	f := &fetched{name: name, version: version}
 	if path.Ext(name) == ".json" {
-		m, err = s.vm.ParseJSONModule(ctx, name, string(code))
-	} else {
-		var u *ekuma.UnboundModule
-		u, err = s.cfg.Cache.module(ctx, name, version, code)
-		if err == nil {
-			m = s.vm.BindModule(u)
-		}
+		f.json = code
+		return f, nil
 	}
+	f.u, err = s.cfg.Cache.module(ctx, name, version, code)
 	if err != nil {
 		return nil, err
 	}
-	s.modules[name] = m
+	return f, nil
+}
+
+// bind makes a fetched module a module record of this sandbox's VM, on the
+// owner goroutine.
+func (s *sandbox) bind(ctx context.Context, f *fetched) (*ekuma.Module, error) {
+	if m, ok := s.modules[f.name]; ok {
+		return m, nil
+	}
+	switch {
+	case s.rec != nil:
+		s.rec.emit(event{K: kMod, Name: f.name, Data: f.version})
+	case s.rep != nil:
+		s.rep.module(f.name, f.version)
+	}
+	var m *ekuma.Module
+	if f.u == nil {
+		var err error
+		if m, err = s.vm.ParseJSONModule(ctx, f.name, string(f.json)); err != nil {
+			return nil, err
+		}
+	} else {
+		m = s.vm.BindModule(f.u)
+	}
+	s.modules[f.name] = m
 	return m, nil
+}
+
+// entryModule returns the module record for Load's entry. Reading and
+// compiling it, which for a remote source is a network round trip, runs as
+// Go work off the owner goroutine, which meanwhile fires timers and settles
+// other Go work as it does while a call awaits. Only binding it runs on the
+// owner. The modules it imports statically are read when it is evaluated,
+// through the loader, on the owner goroutine.
+//
+// The fetch is a Go operation, so a journal records where it settled and a
+// replay settles it there too. A replay runs no Go work: once the fetch has
+// settled it reads the entry on the owner goroutine, and the journal's
+// module line checks its version.
+func (s *sandbox) entryModule(ctx context.Context, name string) (*ekuma.Module, error) {
+	if m, ok := s.modules[name]; ok {
+		return m, nil
+	}
+	if err := s.checkModule(name); err != nil {
+		return nil, err
+	}
+	var (
+		f    *fetched
+		ferr error
+	)
+	p := s.goAsync(func(context.Context) (any, error) {
+		// ctx is Load's: it ends with Load, Close or poisoning.
+		f, ferr = s.fetch(ctx, name)
+		return nil, nil
+	}, nil)
+	if err := s.awaitFetch(ctx, p); err != nil {
+		return nil, err
+	}
+	// The fetch settled, but Load's context may have ended with it. No
+	// JavaScript has run, so that ends Load without poisoning. A replay
+	// ends here where the journal says.
+	if s.rep != nil {
+		s.rep.observe(atOp)
+	}
+	if ctx.Err() != nil {
+		defer func(was bool) { s.fetching = was }(s.fetching)
+		s.fetching = true
+		return nil, s.ended(ctx, false, atOp)
+	}
+	var m *ekuma.Module
+	var err error
+	switch {
+	case s.rep != nil:
+		m, err = s.module(ctx, name)
+	case ferr != nil:
+		err = ferr
+	default:
+		m, err = s.bind(ctx, f)
+	}
+	if err != nil {
+		return nil, s.jsErr(ctx, err)
+	}
+	return m, nil
+}
+
+// awaitFetch waits for the entry module's fetch, running timers and Go
+// completions meanwhile. A context or Close that ends the wait leaves the
+// sandbox usable, because no JavaScript of the Load has run.
+func (s *sandbox) awaitFetch(ctx context.Context, p ekuma.Value) error {
+	defer func(was bool) { s.fetching = was }(s.fetching)
+	s.fetching = true
+	for {
+		if st, _ := p.PromiseState(); st != ekuma.PromisePending {
+			return nil
+		}
+		if _, err := s.step(ctx, false); err != nil {
+			return err
+		}
+	}
 }
 
 // resolve maps a relative or absolute import specifier to a source path.
@@ -154,9 +268,9 @@ func (s *sandbox) load(ctx context.Context, entry string) error {
 	if !fs.ValidPath(entry) {
 		return fmt.Errorf("sandbox: invalid entry module name %q", entry)
 	}
-	m, err := s.module(ctx, entry)
+	m, err := s.entryModule(ctx, entry) // classifies its own errors
 	if err != nil {
-		return s.jsErr(ctx, err)
+		return err
 	}
 	p, err := m.Evaluate(ctx)
 	if err != nil {

@@ -175,7 +175,7 @@ func TestReplayOfAGoResultJSONCannotCarry(t *testing.T) {
 	if !errors.As(err, &d) {
 		t.Fatalf("Replay = %v; want a *Divergence", err)
 	}
-	if want := lineOf(t, journal, `"k":"op"`); d.Line != want || !strings.Contains(d.Got, "*big.Int") {
+	if want := lineOf(t, journal, `"k":"op"`, `big.Int`); d.Line != want || !strings.Contains(d.Got, "*big.Int") {
 		t.Errorf("divergence at line %d: %s; want the op's line %d, naming *big.Int", d.Line, d.Got, want)
 	}
 }
