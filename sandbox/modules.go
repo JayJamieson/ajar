@@ -212,7 +212,9 @@ func (s *sandbox) call(ctx context.Context, name string, args []json.RawMessage)
 	if _, err := s.fireDue(ctx); err != nil {
 		return nil, err
 	}
-	s.flushRejections(ctx)
+	if err := s.flushRejections(ctx); err != nil {
+		return nil, err
+	}
 	out, err := s.jsonStr.Invoke(ctx, res)
 	if err != nil {
 		return nil, s.jsErr(ctx, err)

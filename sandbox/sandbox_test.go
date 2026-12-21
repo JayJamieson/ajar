@@ -16,6 +16,7 @@ import (
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/limits"
+	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
@@ -279,6 +280,53 @@ func TestUncaughtErrors(t *testing.T) {
 			t.Errorf("not logged:\n%s", logs)
 		}
 	})
+}
+
+// TestStoppedWhileReportingARejection ends a request's context from a getter
+// that reporting an unhandled rejection runs. The stopped VM is unusable, so
+// the request must fail with the sandbox poisoned by that context's cause.
+func TestStoppedWhileReportingARejection(t *testing.T) {
+	errStop := errors.New("stopped by a getter")
+	var stop context.CancelCauseFunc
+	stopper := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "stop", vm.FuncOf("stop", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			stop(errStop)
+			return ekuma.Undefined(), nil
+		}))
+	})
+	dir := writeDir(t, map[string]string{"main.js": `
+		const reason = () => ({ get name() { stop(); return "E"; }, message: "m" });
+		export function later() { setTimeout(() => { Promise.reject(reason()); }, 5); }
+		export async function now() { Promise.reject(reason()); await null; return 1; }
+	`})
+	for _, tc := range []struct {
+		name string
+		do   func(ctx context.Context, sb sandbox.Sandbox) error
+	}{
+		{"Run", func(ctx context.Context, sb sandbox.Sandbox) error {
+			if _, err := sb.Call(testContext(t), "later"); err != nil {
+				return err
+			}
+			return sb.Run(ctx)
+		}},
+		{"Call", func(ctx context.Context, sb sandbox.Sandbox) error {
+			_, err := sb.Call(ctx, "now")
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leakcheck.Check(t)
+			sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{platform.Timers(), stopper}})
+			mustLoad(t, sb, "main.js")
+			ctx, cancel := context.WithCancelCause(testContext(t))
+			defer cancel(nil)
+			stop = cancel
+			if err := tc.do(ctx, sb); !errors.Is(err, sandbox.ErrPoisoned) || !errors.Is(err, errStop) {
+				t.Fatalf("err = %v; want the sandbox poisoned by %v", err, errStop)
+			}
+		})
+	}
 }
 
 func TestCallArgumentsAndResults(t *testing.T) {

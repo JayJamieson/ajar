@@ -233,7 +233,9 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 	if ctx.Err() != nil {
 		return false, s.ended(ctx, serve, atStep)
 	}
-	s.flushRejections(ctx)
+	if err := s.flushRejections(ctx); err != nil {
+		return false, err
+	}
 	// Take one of each kind of ready work, so that timers that are always due
 	// cannot starve Go completions or queued requests.
 	progressed, err := s.fireDue(ctx)
@@ -331,11 +333,14 @@ func (s *sandbox) ended(ctx context.Context, serving bool, at endSite) error {
 
 // settle waits for the promise p, running timers and completions meanwhile.
 // A rejection returns the reason as an error.
-func (s *sandbox) settle(ctx context.Context, p ekuma.Value) (ekuma.Value, error) {
+func (s *sandbox) settle(ctx context.Context, p ekuma.Value) (v ekuma.Value, err error) {
 	s.awaiting = append(s.awaiting, p)
 	defer func() {
-		s.flushRejections(ctx) // while p is still excluded from reports
+		ferr := s.flushRejections(ctx) // while p is still excluded from reports
 		s.awaiting = s.awaiting[:len(s.awaiting)-1]
+		if ferr != nil {
+			v, err = ekuma.Value{}, ferr
+		}
 	}()
 	for {
 		switch st, v := p.PromiseState(); st {
@@ -367,7 +372,9 @@ func (s *sandbox) run(ctx context.Context) error {
 			return s.runErr
 		}
 		if idle {
-			s.flushRejections(ctx)
+			if err := s.flushRejections(ctx); err != nil {
+				return err
+			}
 			return s.runErr
 		}
 	}
@@ -382,10 +389,11 @@ func (s *sandbox) onUnhandledRejection(_ context.Context, promise, reason ekuma.
 }
 
 // flushRejections reports the unhandled rejections of promises the sandbox is
-// not awaiting itself. A promise the sandbox awaits is rejected into Go.
-func (s *sandbox) flushRejections(ctx context.Context) {
+// not awaiting itself. A promise the sandbox awaits is rejected into Go. It
+// returns the error that stopped it if reading a rejection's reason did.
+func (s *sandbox) flushRejections(ctx context.Context) error {
 	if len(s.rejections) == 0 || s.poisonErr.Load() != nil {
-		return
+		return nil
 	}
 	if s.rep != nil {
 		s.rep.keep()
@@ -396,7 +404,7 @@ func (s *sandbox) flushRejections(ctx context.Context) {
 		if s.rec != nil {
 			s.rec.keep(s.cur, context.Cause(ctx))
 		}
-		return
+		return nil
 	}
 	pending := s.rejections
 	s.rejections = nil
@@ -409,8 +417,9 @@ next:
 		}
 		err := s.jsErr(ctx, &ekuma.ScriptError{Value: r.reason})
 		if !isScriptError(err) {
-			return
+			return err
 		}
 		s.uncaught(err, "promise rejection")
 	}
+	return nil
 }

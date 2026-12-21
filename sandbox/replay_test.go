@@ -8,6 +8,8 @@ import (
 	"errors"
 	"log/slog"
 	"math/big"
+	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -421,5 +423,93 @@ func TestReplayRepeatsErrors(t *testing.T) {
 	}
 	if rec, rep := strings.Join(recLog.all(), "\n"), strings.Join(repLog.all(), "\n"); rec != rep || !strings.Contains(rec, "uncaught exception in timer") {
 		t.Errorf("log lines differ, or miss the timer's exception:\nrecorded:\n%s\nreplayed:\n%s", rec, rep)
+	}
+}
+
+// TestReplayOfRunsStoppedAtRandomTimes ends Run at random moments of a busy
+// event loop, so that the end lands on whatever the owner was doing: firing
+// a timer, settling a Go result, waiting, or reporting rejections. Every
+// recording must replay to the same outcomes and log.
+func TestReplayOfRunsStoppedAtRandomTimes(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	work := host.NewModule("app:work").Func("tick", host.Fn(func(ctx context.Context, d int) (int, error) {
+		select {
+		case <-time.After(time.Duration(d) * time.Microsecond):
+			return 1, nil
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}))
+	// arm starts the countdown to the end of a recorded Run from that Run's
+	// first timer, so that the end never comes before the owner takes Run.
+	var arm func()
+	armer := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "arm", vm.FuncOf("arm", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			if arm != nil {
+				arm()
+				arm = nil
+			}
+			return ekuma.Undefined(), nil
+		}))
+	})
+	for i := range 20 {
+		var log lines
+		cfg := sandbox.Config{
+			Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`
+				import { tick } from "app:work";
+				let n = 0;
+				export function start() {
+					setInterval(() => {
+						arm();
+						n++;
+						if (n % 5 === 0) Promise.reject(new Error("unhandled " + n));
+					}, 0);
+					(async () => {
+						for (;;) {
+							try { n += await tick(n % 300); } catch (e) { console.log("tick", e.message); }
+						}
+					})();
+				}
+				export function count() { return n; }
+			`)}}),
+			Globals: []sandbox.Installer{platform.Timers(), platform.Console(), work, armer},
+			Log:     slog.New(&log),
+		}
+		var recorded []outcome
+		journal := record(t, cfg, func(sb sandbox.Sandbox) {
+			mustLoad(t, sb, "main.js")
+			call(t, sb, "start")
+			for range 4 {
+				runCtx, stop := context.WithCancel(ctx)
+				var countdown *time.Timer
+				arm = func() { countdown = time.AfterFunc(time.Duration(rand.IntN(1500))*time.Microsecond, stop) }
+				err := sb.Run(runCtx)
+				if countdown != nil {
+					countdown.Stop()
+				}
+				stop()
+				arm = nil
+				recorded = append(recorded, outcomeOf("Run", "", nil, err))
+				if errors.Is(err, sandbox.ErrPoisoned) {
+					return // later requests are refused before the owner sees them
+				}
+				out, err := sb.Call(ctx, "count")
+				recorded = append(recorded, outcomeOf("Call", "count", out, err))
+			}
+		})
+		recordedLog := log.all()
+		log = lines{}
+		outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+		if err != nil {
+			t.Fatalf("recording %d: Replay: %v\njournal:\n%s", i, err, journal)
+		}
+		if got := outcomesOf(outcomes)[2:]; !equalOutcomes(got, recorded) {
+			t.Fatalf("recording %d: replayed outcomes\n%q\nrecorded\n%q\njournal:\n%s", i, got, recorded, journal)
+		}
+		if got := log.all(); !slices.Equal(got, recordedLog) {
+			t.Fatalf("recording %d: replayed log\n%q\nrecorded\n%q", i, got, recordedLog)
+		}
 	}
 }

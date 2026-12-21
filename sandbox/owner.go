@@ -301,14 +301,24 @@ func (s *sandbox) scriptError(ctx context.Context, se *ekuma.ScriptError) error 
 	if t := v.Type(); t != ekuma.TypeObject && t != ekuma.TypeFunction {
 		return &ScriptError{Message: se.Error()}
 	}
+	var stop error // a failed read leaves the VM unusable for the next one
 	str := func(key string) string {
+		if stop != nil {
+			return ""
+		}
 		x, err := v.Get(ctx, key)
+		if _, thrown := errors.AsType[*ekuma.ScriptError](err); err != nil && !thrown {
+			stop = err
+		}
 		if err != nil || x.Type() != ekuma.TypeString {
 			return ""
 		}
 		return x.String()
 	}
 	out := &ScriptError{Name: str("name"), Message: str("message"), Stack: str("stack")}
+	if stop != nil {
+		return s.jsErr(ctx, stop)
+	}
 	if ctx.Err() != nil {
 		return s.stopped(ctx, atJS)
 	}
