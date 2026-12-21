@@ -119,3 +119,20 @@ func TestDefineModule(t *testing.T) {
 		}
 	}
 }
+
+func TestHostGoPanicPoisons(t *testing.T) {
+	leakcheck.Check(t)
+	boom := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "boom", vm.FuncOf("boom", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			return h.Go(func(context.Context) (any, error) { panic("worker bug") }), nil
+		}))
+	})
+	dir := writeDir(t, map[string]string{"main.js": `export async function go() { try { await boom(); } catch { return "caught"; } }`})
+	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{boom}})
+	mustLoad(t, sb, "main.js")
+	_, err := sb.Call(testContext(t), "go")
+	if !errors.Is(err, sandbox.ErrPoisoned) || !strings.Contains(err.Error(), "worker bug") {
+		t.Fatalf("err = %v, want ErrPoisoned mentioning the panic", err)
+	}
+}

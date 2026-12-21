@@ -6,6 +6,7 @@ import (
 	"container/heap"
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/hajimehoshi/ekuma"
@@ -133,11 +134,16 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error)) ekuma.Val
 	s.pending++
 	life := s.life
 	go func() {
-		v, err := work(life)
+		v, err, panicked := runWork(work, life)
 		if life.Err() != nil {
 			return // the sandbox is closed or poisoned; nobody will run c
 		}
 		c := func(ctx context.Context) error {
+			if panicked != nil {
+				// Re-raise on the owner goroutine, where handle poisons the
+				// sandbox, as for a panic in a host function.
+				panic(panicked)
+			}
 			if err != nil {
 				return res.Reject(ctx, err)
 			}
@@ -149,6 +155,18 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error)) ekuma.Val
 		}
 	}()
 	return p
+}
+
+// runWork calls work, recovering a panic so that it poisons the sandbox
+// instead of crashing the program.
+func runWork(work func(context.Context) (any, error), ctx context.Context) (v any, err error, panicked any) {
+	defer func() {
+		if p := recover(); p != nil {
+			panicked = fmt.Sprintf("in Host.Go work: %v", p)
+		}
+	}()
+	v, err = work(ctx)
+	return v, err, nil
 }
 
 func (s *sandbox) complete(ctx context.Context, c completion, serving bool) error {
