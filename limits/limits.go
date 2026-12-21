@@ -81,7 +81,9 @@ type Error struct {
 	Max   int64
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("limits: over %d %s for this call", e.Max, e.Limit) }
+func (e *Error) Error() string {
+	return fmt.Sprintf("limits: over %d %s for this call", e.Max, e.Limit)
+}
 
 // Code returns ERR_LIMIT_HOST_CALLS or ERR_LIMIT_BRIDGE_BYTES.
 func (e *Error) Code() string {
