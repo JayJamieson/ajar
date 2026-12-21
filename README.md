@@ -1,0 +1,108 @@
+# ajar
+
+ajar (AJAR Just Adds Runtime) runs JavaScript modules from Go on [Ekuma](https://github.com/hajimehoshi/ekuma), a pure-Go JavaScript engine. It adds what Ekuma leaves out: an event loop, web globals, typed host modules, Go primitives for scripts, limits, and an `ajar` command to run and test scripts.
+
+ajar needs Go 1.27.
+
+## Install
+
+```sh
+go get github.com/JayJamieson/ajar
+```
+
+To install the CLI:
+
+```sh
+go install github.com/JayJamieson/ajar/cmd/ajar@latest
+```
+
+## Use it from Go
+
+```js
+// scripts/main.js
+export async function greet(name) {
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	return `hello, ${name}`;
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/JayJamieson/ajar/limits"
+	"github.com/JayJamieson/ajar/platform"
+	"github.com/JayJamieson/ajar/sandbox"
+	"github.com/JayJamieson/ajar/source"
+)
+
+func main() {
+	ctx := context.Background()
+	sb, err := sandbox.New(sandbox.Config{
+		Source:  source.Dir("scripts"),
+		Globals: []sandbox.Installer{platform.Core()},
+		Limits:  limits.Call{Deadline: time.Second},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer sb.Close()
+
+	if err := sb.Load(ctx, "main.js"); err != nil {
+		log.Fatal(err)
+	}
+	out, err := sb.Call(ctx, "greet", json.RawMessage(`"world"`))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(out)) // "hello, world"
+}
+```
+
+A sandbox gets only what `Config.Globals` installs. Without `platform.Core()`, a script has no `console` and no `setTimeout`. A call that runs past its deadline poisons the sandbox, and you build a new one from the same `Config`.
+
+## Use the CLI
+
+```sh
+$ cat hello.js
+setTimeout(() => console.log("hello after 100ms"), 100);
+$ ajar run hello.js
+hello after 100ms
+exit 0 · idle · 118ms
+$ ajar -C scripts call main.js greet '["world"]'
+"hello, world"
+19ms
+```
+
+The commands are `run`, `call`, `check`, `types` and `test`. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. An `ajar.json` in the project directory sets the source, entry module and limits.
+
+## Features
+
+- **Sandboxes.** One Ekuma VM per sandbox, owned by one goroutine, with timers and an event loop. Every method is safe from any goroutine. A sandbox that hits a deadline or a host panic is poisoned, and you replace it.
+- **Web globals.** `console`, timers, `queueMicrotask`, `URL` and `URLSearchParams` (a port of the WHATWG parser), `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `structuredClone`, `performance.now` and `crypto.getRandomValues` and `randomUUID`. `Intl` is opt-in through `platform/intl`.
+- **Typed host modules.** `host.NewModule` turns Go functions into an importable module. Arguments and results cross as JSON, and `.d.ts` declarations are generated from the same Go types.
+- **Go primitives for scripts.** `gostd` gives scripts Go channels, slices, maps, mutexes, semaphores, `RWMutex`, `WaitGroup`, `Once` and contexts, and lets Go share its own with a sandbox. Everything a sandbox holds is released when it closes.
+- **Module sources.** A directory, any `fs.FS` such as `embed.FS`, or S3. Compiled modules are cached and shared across sandboxes.
+- **Limits.** A deadline, a host-call count and a byte budget per call, and allocation limits for `gostd`.
+- **Child processes.** `proc` runs a sandbox in a child process with a hard memory limit on Linux, behind the same `sandbox.Sandbox` interface.
+- **Record and replay.** A sandbox can record a run to a journal, and `sandbox.Replay` repeats it and reports the first difference.
+- **Determinism.** Inject a fake clock and a seeded random source, and the same inputs give the same run.
+
+## Module names
+
+Library modules use the `ajar:` prefix: `ajar:host`, `ajar:go`, `ajar:go/granted` and `ajar:test`. Give your own host modules another prefix, such as `app:`.
+
+## Learn more
+
+- `ARCHITECTURE.md` covers the layers, how a call flows, and the sandbox lifecycle.
+- `examples/` has seven runnable programs: a worker pool, a channel shared with Go, a typed host binding, a deterministic game loop, actors, request handlers with a sandbox pool, and tenant hooks. Run one with `go run ./examples/<name>`.
+
+## Licence
+
+MIT.
