@@ -364,9 +364,8 @@ func TestOptionsRefused(t *testing.T) {
 }
 
 // A child that exits while a process it started holds the pipes is noticed
-// without end of file on the reply pipe, and the parent's write of Params
-// larger than a pipe's buffer, which the helper never reads, does not block
-// for good.
+// without end of file on the reply pipe. Params larger than a pipe's buffer,
+// which the helper never reads, do not block New for good.
 func TestChildWhoseHelperHoldsThePipes(t *testing.T) {
 	var out syncBuffer
 	// The helper outlives the leak check.
@@ -402,9 +401,6 @@ func TestChildWhoseHelperHoldsThePipes(t *testing.T) {
 }
 
 // A child's result costs the parent the result itself and no copy of it.
-// Measured, a 60 MiB result grew the parent's heap by 120 MiB at its peak
-// when the result crossed inside the frame's JSON, and by 60 MiB as the
-// frame's payload.
 func TestResultCostsTheParentOneCopy(t *testing.T) {
 	leakcheck.Check(t)
 	sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{})

@@ -32,8 +32,8 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// roleEnv gives a copy of the test binary that a test started itself, not
-// through proc.New, a part to play in a hardening test.
+// roleEnv names the part a copy of the test binary plays when a test starts
+// it directly, not through proc.New.
 const roleEnv = "PROC_TEST_ROLE"
 
 func TestMain(m *testing.M) {
@@ -47,15 +47,15 @@ func TestMain(m *testing.M) {
 		proc.Main(build)
 		os.Exit(hanger())
 	}
-	if role := reviewRoles[os.Getenv(roleEnv)]; role != nil {
+	if role := moreRoles[os.Getenv(roleEnv)]; role != nil {
 		proc.Main(build)
 		os.Exit(role())
 	}
 	// In a child this serves the sandbox and exits; here it returns.
 	proc.Main(build)
-	// A race-enabled child sleeps a second as it exits, to let racing
-	// goroutines report; ours have all returned by then, and Close would
-	// otherwise wait Grace for every child.
+	// A race build sleeps a second at exit so racing goroutines can report.
+	// Ours have all returned by then, and the sleep would make Close wait
+	// Grace for every child.
 	os.Setenv("GORACE", "atexit_sleep_ms=50 "+os.Getenv("GORACE"))
 	os.Exit(m.Run())
 }
@@ -110,7 +110,6 @@ func (p params) config() sandbox.Config {
 	return cfg
 }
 
-// panickyHandler panics on every record it is given.
 type panickyHandler struct{}
 
 func (panickyHandler) Enabled(context.Context, slog.Level) bool  { return true }

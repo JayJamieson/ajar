@@ -4,9 +4,6 @@
 
 package proc_test
 
-// The M5 demo for the child-process helper: a memory-hungry script is
-// killed without affecting other sandboxes.
-
 import (
 	"errors"
 	"runtime"
@@ -21,7 +18,9 @@ import (
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
-func TestDemoHungryChildIsKilled(t *testing.T) {
+// A child that runs out of memory is killed without affecting another child
+// or an in-process sandbox.
+func TestHungryChildIsKilled(t *testing.T) {
 	leakcheck.Check(t)
 	p := params{Dir: writeScripts(t)}
 	opts := proc.Options{MemoryLimit: 256 << 20}

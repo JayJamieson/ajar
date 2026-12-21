@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-// TestOutOfMemoryLines pins the classifier to the fatal lines measured under
-// RLIMIT_DATA, in normal and race builds, and to lines that are not memory.
+// TestOutOfMemoryLines pins the classifier to the fatal lines a child prints
+// when RLIMIT_DATA stops it, in normal and race builds, and to lines that are
+// not memory.
 func TestOutOfMemoryLines(t *testing.T) {
 	for line, want := range map[string]bool{
 		"fatal error: runtime: out of memory":                           true,
@@ -29,7 +30,7 @@ func TestOutOfMemoryLines(t *testing.T) {
 		`time=2026-12-21T19:44:15.807+13:00 level=INFO msg="ERROR: ThreadSanitizer failed to allocate 0x1000 bytes (errno: 12)"`: false,
 		"\tfatal error: runtime: out of memory":                            false,
 		"SIGSEGV: segmentation violation in runtime.(*spanQueue).tryDrain": true,
-		// What the runtime throws instead once CL 867802 (go.dev/issue/82667) is in.
+		// The fixed runtime's throw for golang/go#82667.
 		"fatal error: out of memory allocating GC span queue": true,
 		"SIGSEGV: segmentation violation in main.main":        false,
 		"SIGSEGV: segmentation violation":                     false,

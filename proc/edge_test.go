@@ -4,10 +4,6 @@
 
 package proc_test
 
-// Adversarial review of proc. Each TestReview test reproduces one finding
-// and fails on the code under review; the comment above it says what the
-// test expects and why.
-
 import (
 	"bufio"
 	"context"
@@ -35,18 +31,17 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// reviewRoles are parts a copy of the test binary plays in a review test,
-// started by the test itself (see TestMain).
-var reviewRoles = map[string]func() int{
+// moreRoles are more roleEnv parts, run by TestMain.
+var moreRoles = map[string]func() int{
 	"graceful": graceful,
 	"replaced": replaced,
 }
 
-// The review natives extend the tests' natives in every sandbox, in-process
-// and in a child. They stand in for Go code a consumer installs:
+// init adds natives to every sandbox the tests make, in-process and in a
+// child. They stand in for Go code a consumer installs:
 //
-//	spawn(sec)       starts a helper process that sleeps sec seconds, as a
-//	                 host module that runs an image converter would; returns its pid
+//	spawn(sec)       starts a helper process that sleeps sec seconds and returns
+//	                 its pid, as a host module that runs an image converter would
 //	cloexec(fd)      reports whether fd is close-on-exec in this process
 //	stderrBytes(kib) writes kib KiB of log lines to this process's stderr
 //	stderrLog(msg)   logs msg with slog.NewTextHandler(os.Stderr), as a Builder
@@ -100,7 +95,7 @@ func init() {
 	})
 }
 
-const reviewJS = `
+const edgeJS = `
 import { pid } from "app:test";
 
 let n = 0;
@@ -124,15 +119,14 @@ setTimeout(() => { const end = Date.now() + 1000; while (Date.now() < end) {} },
 export function quick() { return ++n; }
 `
 
-func reviewScripts(t testing.TB) string {
-	return sbtest.WriteDir(t, map[string]string{"review.js": reviewJS, "slowrun.js": slowRunJS})
+func edgeScripts(t testing.TB) string {
+	return sbtest.WriteDir(t, map[string]string{"edge.js": edgeJS, "slowrun.js": slowRunJS})
 }
 
-// bothModes runs f on an in-process sandbox and on a child, as TestContracts
-// does, so a test can show the child breaking a contract the in-process
-// sandbox keeps.
+// bothModes runs f on an in-process sandbox and on a child, so a test checks
+// that both keep the same contract.
 func bothModes(t *testing.T, opts proc.Options, f func(t *testing.T, newSandbox func(params) sandbox.Sandbox)) {
-	dir := reviewScripts(t)
+	dir := edgeScripts(t)
 	for _, m := range []struct {
 		name string
 		new  func(t *testing.T, p params) sandbox.Sandbox
@@ -150,24 +144,21 @@ func bothModes(t *testing.T, opts proc.Options, f func(t *testing.T, newSandbox 
 	}
 }
 
-// Finding 1. A child's fds 3 and 4 are not close-on-exec, so any process
-// the child's Go code starts inherits the request and reply pipes. While
-// that process lives, the parent never sees end of file on the reply pipe:
-// a child that dies is not noticed, its calls hang, and Close hangs, past
-// Grace and every kill timer.
-func TestReviewGrandchildHoldsTheReplyPipe(t *testing.T) {
+// A process the child's Go code starts does not inherit the request and
+// reply pipes, and a child that dies while that process lives is noticed.
+func TestGrandchildDoesNotHoldThePipes(t *testing.T) {
 	t.Run("fds 3 and 4 are close-on-exec in the child", func(t *testing.T) {
 		leakcheck.Check(t)
-		sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{})
-		sbtest.Load(t, sb, "review.js")
+		sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{})
+		sbtest.Load(t, sb, "edge.js")
 		if got := sbtest.Call(t, sb, "fdsCloseOnExec"); got != "[true,true]" {
 			t.Errorf("close-on-exec of fds 3 and 4 = %s, want [true,true]", got)
 		}
 	})
 	t.Run("a child that started a helper process dies", func(t *testing.T) {
 		leakcheck.Check(t)
-		sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{Grace: 200 * time.Millisecond})
-		sbtest.Load(t, sb, "review.js")
+		sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{Grace: 200 * time.Millisecond})
+		sbtest.Load(t, sb, "edge.js")
 		helper, err := strconv.Atoi(sbtest.Call(t, sb, "spawnHelper", 20))
 		if err != nil {
 			t.Fatal(err)
@@ -203,14 +194,12 @@ func TestReviewGrandchildHoldsTheReplyPipe(t *testing.T) {
 	})
 }
 
-// Finding 3. Frames are encoded with json.Marshal, which HTML-escapes the
-// result's json.RawMessage. A child's Call returns different bytes from an
-// in-process one for any result with <, >, & or U+2028, and a result, log
-// record or argument full of them grows up to six times on the wire.
-func TestReviewResultBytesMatchInProcess(t *testing.T) {
+// A child's Call returns the same bytes as an in-process one for a result
+// with <, >, & or U+2028.
+func TestResultBytesMatchInProcess(t *testing.T) {
 	bothModes(t, proc.Options{}, func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {
 		sb := newSandbox(params{})
-		sbtest.Load(t, sb, "review.js")
+		sbtest.Load(t, sb, "edge.js")
 		out, err := sb.Call(sbtest.Context(t), "echo", json.RawMessage(`"<b>Tom & Jerry</b>\u2028"`))
 		if err != nil {
 			t.Fatal(err)
@@ -221,13 +210,12 @@ func TestReviewResultBytesMatchInProcess(t *testing.T) {
 	})
 }
 
-// Finding 4a. The stderr tap scans only the first MiB of the child's stderr
-// for the fatal line. A child that has written more than that before it
-// runs out of memory is reported as ErrExited without ErrMemoryLimit.
-func TestReviewMemoryDeathAfterAMiBOfStderr(t *testing.T) {
+// A child that writes more than a MiB to stderr and then runs out of memory
+// still matches ErrMemoryLimit.
+func TestMemoryDeathAfterAMiBOfStderr(t *testing.T) {
 	leakcheck.Check(t)
-	sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Stderr: io.Discard})
-	sbtest.Load(t, sb, "review.js")
+	sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Stderr: io.Discard})
+	sbtest.Load(t, sb, "edge.js")
 	_, err := sb.Call(sbtest.Context(t), "chattyThenHungry", sbtest.Args(t, 1100)...)
 	t.Logf("err = %v", err)
 	if !errors.Is(err, proc.ErrExited) {
@@ -238,17 +226,12 @@ func TestReviewMemoryDeathAfterAMiBOfStderr(t *testing.T) {
 	}
 }
 
-// Finding 4b. fatalLine takes any line that contains "ERROR: ThreadSanitizer"
-// as the child's fatal line. When console output reaches the child's
-// stderr, as it does with a Builder that sets Config.Log to a stderr
-// handler, a script can log that text and have a later crash that has
-// nothing to do with memory reported as ErrMemoryLimit. (A script can also
-// hide a real memory death the same way, by logging any "fatal error:"-free
-// ThreadSanitizer line first.)
-func TestReviewScriptForgesTheMemoryClassification(t *testing.T) {
+// A script that logs a ThreadSanitizer line through a stderr handler cannot
+// make a later exit match ErrMemoryLimit.
+func TestTSanLineCannotForgeTheMemoryClassification(t *testing.T) {
 	leakcheck.Check(t)
-	sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Stderr: io.Discard})
-	sbtest.Load(t, sb, "review.js")
+	sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Stderr: io.Discard})
+	sbtest.Load(t, sb, "edge.js")
 	_, err := sb.Call(sbtest.Context(t), "forgeThenExit", sbtest.Args(t, 3)...)
 	t.Logf("err = %v", err)
 	if !errors.Is(err, proc.ErrExited) {
@@ -259,24 +242,21 @@ func TestReviewScriptForgesTheMemoryClassification(t *testing.T) {
 	}
 }
 
-// Finding 4c. A memory death is recognised only by the first fatal line.
-// When the runtime needs a new thread as memory runs out, a cgo-linked
-// child (every race build, and any program that links cgo) can die with
-// "runtime/cgo: pthread_create failed: Resource temporarily unavailable"
-// and SIGABRT, which is not a fatal line, so the death is reported as
-// ErrExited without ErrMemoryLimit. Under -race at a 64 MiB limit this was
-// about half of all memory deaths; at 256 MiB none of 6.
-func TestReviewMemoryDeathAsPthreadCreateFailure(t *testing.T) {
+// A cgo-linked child, such as any race build, can run out of memory as the
+// runtime starts a thread and die with "runtime/cgo: pthread_create failed"
+// and SIGABRT. That death still matches ErrMemoryLimit. Under -race, about
+// half the deaths at 64 MiB take that form.
+func TestMemoryDeathAsPthreadCreateFailure(t *testing.T) {
 	leakcheck.Check(t)
-	dir := reviewScripts(t)
+	dir := edgeScripts(t)
 	missed := 0
 	const rounds = 8
 	for range rounds {
 		var stderr syncBuffer
 		sb := newChild(t, params{Dir: dir}, proc.Options{MemoryLimit: 64 << 20, Stderr: &stderr})
-		// Under -race, 64 MiB is little enough that Load itself sometimes
-		// runs out; that death must be classified too.
-		err := sb.Load(sbtest.Context(t), "review.js")
+		// Under -race, Load itself can run out of 64 MiB. That death
+		// counts too.
+		err := sb.Load(sbtest.Context(t), "edge.js")
 		if err == nil {
 			_, err = sb.Call(sbtest.Context(t), "hungry")
 		}
@@ -295,14 +275,9 @@ func TestReviewMemoryDeathAsPthreadCreateFailure(t *testing.T) {
 	}
 }
 
-// Finding 10. New waits for the child's ready frame bounded only by ctx.
-// A program that does not call Main and does not exit (any server whose
-// main starts serving before it makes a sandbox) makes New with
-// context.Background() wait forever, and the copy of the program it
-// started keeps running, even after the parent exits, because only Main
-// watches the request pipe. The hello frame Main sends at once is never
-// used to bound the start.
-func TestReviewStartWithoutMainIsUnbounded(t *testing.T) {
+// New with context.Background() returns for a program that never calls
+// proc.Main.
+func TestStartWithoutMainIsBounded(t *testing.T) {
 	leakcheck.Check(t)
 	prog := filepath.Join(t.TempDir(), "server")
 	if err := os.WriteFile(prog, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
@@ -330,16 +305,12 @@ func TestReviewStartWithoutMainIsUnbounded(t *testing.T) {
 	}
 }
 
-// Finding 12. An error crosses the wire with its text three times (the
-// wireError's Text, and the ScriptError's Message and Stack), so a script
-// that throws an Error with a 24 MiB message overflows the 64 MiB frame. The
-// child then answers "proc: the result is too big to return", which is not
-// a *ScriptError: the script's own exception reaches the caller as an
-// infrastructure error. In-process it is a *ScriptError.
-func TestReviewBigExceptionLosesItsType(t *testing.T) {
+// A 24 MiB exception reaches the caller as a *sandbox.ScriptError, in a
+// child as in-process.
+func TestBigExceptionKeepsItsType(t *testing.T) {
 	bothModes(t, proc.Options{}, func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {
 		sb := newSandbox(params{})
-		sbtest.Load(t, sb, "review.js")
+		sbtest.Load(t, sb, "edge.js")
 		_, err := sb.Call(sbtest.Context(t), "throwBig", sbtest.Args(t, 24)...)
 		if se, ok := errors.AsType[*sandbox.ScriptError](err); !ok || se.Name != "RangeError" {
 			msg := fmt.Sprint(err)
@@ -351,13 +322,10 @@ func TestReviewBigExceptionLosesItsType(t *testing.T) {
 	})
 }
 
-// Finding 5. The parent starts the Limits.Deadline kill timer when the
-// child's dispatcher takes a Call, but in the child that Call then waits in
-// the sandbox's own queue while Run serves an event. In-process,
-// Limits.Deadline starts when the call leaves that queue, so a Call made
-// while a Run timer callback works for a second succeeds. In a child, the
-// parent kills the whole child at Deadline + Grace, ending Run as well.
-func TestReviewDeadlineKillWhileRunServesAnEvent(t *testing.T) {
+// Limits.Deadline starts when a call leaves the sandbox's queue, in a child
+// as in-process, so a Call made while Run serves a slow timer callback
+// succeeds.
+func TestDeadlineStartsAfterRunServesAnEvent(t *testing.T) {
 	bothModes(t, proc.Options{Grace: 200 * time.Millisecond}, func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {
 		sb := newSandbox(params{Deadline: 100 * time.Millisecond})
 		sbtest.Load(t, sb, "slowrun.js")
@@ -374,15 +342,12 @@ func TestReviewDeadlineKillWhileRunServesAnEvent(t *testing.T) {
 	})
 }
 
-// Finding 6. The parent arms a kill at the child's Limits.Deadline plus
-// Grace without guarding the sum. A Builder that sets Limits.Deadline to
-// math.MaxInt64 ("no deadline, really") overflows it to a negative
-// duration, and every Load or Call kills the child at once. In-process the
-// same Config works.
-func TestReviewHugeDeadlineKillsEveryCall(t *testing.T) {
+// A Limits.Deadline of math.MaxInt64 works in a child as it does
+// in-process.
+func TestHugeDeadlineWorks(t *testing.T) {
 	bothModes(t, proc.Options{}, func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {
 		sb := newSandbox(params{Deadline: math.MaxInt64})
-		if err := sb.Load(sbtest.Context(t), "review.js"); err != nil {
+		if err := sb.Load(sbtest.Context(t), "edge.js"); err != nil {
 			t.Fatalf("Load: %v", err)
 		}
 		if out, err := sb.Call(sbtest.Context(t), "count"); err != nil || string(out) != "1" {
@@ -391,21 +356,13 @@ func TestReviewHugeDeadlineKillsEveryCall(t *testing.T) {
 	})
 }
 
-// Finding 7. Each console record is a frame of up to 64 MiB, and the parent
-// holds several copies of it at once: the frame, the Record copy
-// json.Unmarshal makes, the decoded message, and the handler's output. A
-// child limited to 256 MiB makes the parent's heap grow by several times
-// the size of one console line, per child, however small the parent's own
-// work. Measured without -race: a 16 MiB line grew the parent's heap by
-// 87 MiB at its peak, a 32 MiB line (the largest a 256 MiB child could log)
-// by 175 MiB, and a 60 MiB Call result by 179 MiB.
-func TestReviewConsoleLineCostsTheParent(t *testing.T) {
+// One console line grows the parent's heap by at most twice the line.
+func TestConsoleLineCostsTheParent(t *testing.T) {
 	leakcheck.Check(t)
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	// 512 MiB so that a race build's child, whose shadow memory counts too,
-	// can build the line; without -race a 256 MiB child logs 32 MiB lines.
-	sb := newChild(t, params{Dir: reviewScripts(t)}, proc.Options{MemoryLimit: 512 << 20, Log: log})
-	sbtest.Load(t, sb, "review.js")
+	// 512 MiB because a race build's shadow memory counts against the limit.
+	sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{MemoryLimit: 512 << 20, Log: log})
+	sbtest.Load(t, sb, "edge.js")
 	sbtest.Call(t, sb, "count")
 	const line = 16 << 20
 	var peak uint64
@@ -438,13 +395,9 @@ func TestReviewConsoleLineCostsTheParent(t *testing.T) {
 	}
 }
 
-// Finding 8. New re-executes os.Executable(), which on Linux is the path
-// the program was started from, with " (deleted)" trimmed. When a deploy
-// replaces the binary in place while the program runs, every later child
-// runs the new program, not the parent's own code. /proc/self/exe would
-// keep running the parent's binary. The "replaced" role replaces its own
-// binary, as a deploy does, and then asks for a child.
-func TestReviewReplacedBinary(t *testing.T) {
+// A child runs the parent's own binary after a deploy replaces the file on
+// disk.
+func TestReplacedBinary(t *testing.T) {
 	leakcheck.Check(t)
 	self, err := os.Executable()
 	if err != nil {
@@ -459,7 +412,7 @@ func TestReviewReplacedBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(exe)
-	cmd.Env = append(os.Environ(), roleEnv+"=replaced", "PROC_TEST_DIR="+reviewScripts(t))
+	cmd.Env = append(os.Environ(), roleEnv+"=replaced", "PROC_TEST_DIR="+edgeScripts(t))
 	out, err := cmd.CombinedOutput()
 	t.Logf("%s", out)
 	if err != nil {
@@ -494,7 +447,7 @@ func replaced() int {
 		return 1
 	}
 	defer sb.Close()
-	if err := sb.Load(ctx, "review.js"); err != nil {
+	if err := sb.Load(ctx, "edge.js"); err != nil {
 		fmt.Println("Load:", err)
 		return 1
 	}
@@ -502,15 +455,12 @@ func replaced() int {
 	return 0
 }
 
-// Finding 9. The child stays in its parent's process group and keeps the
-// default action for SIGINT, so a Ctrl-C at the terminal (or any signal to
-// the group) kills every child at once, before a parent that handles
-// SIGINT for a graceful shutdown can finish its calls. The parent itself
-// survives, with every child sandbox poisoned.
-func TestReviewInterruptKillsChildrenOfAGracefulParent(t *testing.T) {
+// A SIGINT to the parent's process group leaves its children running, so a
+// parent that shuts down gracefully can finish its calls.
+func TestInterruptLeavesChildrenOfAGracefulParent(t *testing.T) {
 	leakcheck.Check(t)
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), roleEnv+"=graceful", "PROC_TEST_DIR="+reviewScripts(t))
+	cmd.Env = append(os.Environ(), roleEnv+"=graceful", "PROC_TEST_DIR="+edgeScripts(t))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // its own group, as a shell gives a foreground job
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -551,7 +501,7 @@ func graceful() int {
 		return 1
 	}
 	defer sb.Close()
-	if err := sb.Load(ctx, "review.js"); err != nil {
+	if err := sb.Load(ctx, "edge.js"); err != nil {
 		fmt.Println(err)
 		return 1
 	}

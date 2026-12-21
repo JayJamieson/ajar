@@ -4,11 +4,6 @@
 
 package proc_test
 
-// Stress tests from the adversarial review: races between Close, replies,
-// poisoning and contexts, and leaks of goroutines, processes and fds on
-// every path. These held up on the code under review; they stay as
-// regression tests.
-
 import (
 	"context"
 	"encoding/json"
@@ -76,7 +71,7 @@ func noLeftovers(t *testing.T) {
 // Close from several goroutines races calls, replies, cancellations that
 // poison, and the child's own death. Every call must end with a result or
 // an error, never (nil, nil), and nothing may outlive Close.
-func TestReviewStressCloseRacesEverything(t *testing.T) {
+func TestStressCloseRacesEverything(t *testing.T) {
 	noLeftovers(t)
 	leakcheck.Check(t)
 	dir := writeScripts(t)
@@ -140,7 +135,7 @@ func TestReviewStressCloseRacesEverything(t *testing.T) {
 
 // A context that ends at any point during New leaves no goroutine, process
 // or fd behind.
-func TestReviewStressNewContextEnds(t *testing.T) {
+func TestStressNewContextEnds(t *testing.T) {
 	noLeftovers(t)
 	leakcheck.Check(t)
 	raw, _ := json.Marshal(params{Dir: writeScripts(t)})
@@ -163,7 +158,7 @@ func TestReviewStressNewContextEnds(t *testing.T) {
 }
 
 // Every way a child ends releases its fds and process.
-func TestReviewNoFdOrProcessLeaks(t *testing.T) {
+func TestNoFdOrProcessLeaks(t *testing.T) {
 	noLeftovers(t)
 	leakcheck.Check(t)
 	dir := writeScripts(t)
