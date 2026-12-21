@@ -44,10 +44,10 @@
 //     sandbox with an error that matches ErrExited.
 //   - A Load or Call whose context or Limits.Deadline has ended, and whose
 //     child has not answered Grace later, is killed, so deadlines hold even
-//     when the VM is stuck in Go code. Run is not. Nor is a Load or Call
-//     made while Run is active, for its Limits.Deadline: it waits in the
-//     child for Run's current event, and only the child knows when its
-//     deadline starts. Its context still holds.
+//     when the VM is stuck in Go code. Run is not. A Load or Call made
+//     while Run is active is killed only for its context, not for
+//     Limits.Deadline: it may wait in the child for Run's current event,
+//     and its deadline starts only after that.
 //   - Context values do not reach the child. A context's cancellation and
 //     deadline do, and an error that a context caused carries the caller's
 //     own cause.
@@ -60,6 +60,9 @@
 //   - A request, or a result, over 64 MiB fails without reaching the other
 //     side, and the sandbox stays usable. Arguments and results cross byte
 //     for byte, and a result costs the parent one copy.
+//   - A child does not end on SIGINT, SIGTERM or SIGHUP, so a Ctrl-C leaves
+//     the parent to shut its sandboxes down. It ends when the parent closes
+//     it or exits.
 //   - It costs a process. On linux/amd64 a small child took 9 to 17 ms to
 //     start, kept about 16 MiB resident, and answered a Call in about
 //     150 µs against 25 µs in-process.
