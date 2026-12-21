@@ -20,7 +20,7 @@ import (
 // Core installs every platform global the Contracts list.
 func Core() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
-		for _, in := range []sandbox.Installer{Console(), Timers(), Encoding(), StructuredClone(), Performance(), Crypto()} {
+		for _, in := range []sandbox.Installer{Console(), Timers(), Encoding(), StructuredClone(), Performance(), Crypto(), URL()} {
 			if err := in.Install(h); err != nil {
 				return err
 			}

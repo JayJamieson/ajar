@@ -85,10 +85,15 @@ func (l *logBuf) logger() *slog.Logger {
 
 func TestCoreInstallsConsoleAndTimers(t *testing.T) {
 	leakcheck.Check(t)
-	sb := load(t, `export const kinds = () => [typeof console.log, typeof setTimeout, typeof queueMicrotask];`,
+	// Every global the Contracts list.
+	sb := load(t, `export const kinds = () => [
+		console, setTimeout, setInterval, clearTimeout, clearInterval, queueMicrotask, URL, URLSearchParams,
+		TextEncoder, TextDecoder, structuredClone, atob, btoa, performance.now, crypto.getRandomValues, crypto.randomUUID,
+	].map((v) => typeof v);`,
 		sandbox.Config{Globals: []sandbox.Installer{platform.Core()}})
-	if got := call(t, sb, "kinds"); got != `["function","function","function"]` {
-		t.Fatalf("kinds() = %s", got)
+	want := `["object"` + strings.Repeat(`,"function"`, 15) + `]`
+	if got := call(t, sb, "kinds"); got != want {
+		t.Fatalf("kinds() = %s\nwant      %s", got, want)
 	}
 }
 
