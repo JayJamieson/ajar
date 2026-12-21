@@ -168,7 +168,7 @@
 	}
 
 	// describeError reads a thrown value's name and message, which can run
-	// script code that throws again; the Once must finish either way.
+	// script code that throws again. The Once must finish either way.
 	const describeError = (e) => {
 		try {
 			if (e instanceof Error) return [String(e.name), String(e.message)];
@@ -297,7 +297,7 @@
 		["slice", Slice], ["map", GoMap], ["chan", Chan], ["mutex", Mutex], ["rwmutex", RWMutex],
 		["semaphore", Semaphore], ["waitGroup", WaitGroup], ["once", Once], ["context", Context],
 	]);
-	// wrap makes the object for a granted primitive; Go attaches the handle.
+	// wrap makes the object for a granted primitive, and Go attaches the handle.
 	const wrap = (type, kind, keyKind) => {
 		const h = new (types.get(type))();
 		if (kind) kinds.set(h, [kind, keyKind || undefined]);

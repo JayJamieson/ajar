@@ -2,8 +2,6 @@
 
 package gostd_test
 
-// Regression tests for release paths that an adversarial review broke.
-
 import (
 	"context"
 	"encoding/json"

@@ -77,8 +77,7 @@ func TestDTSTypeChecks(t *testing.T) {
 	}
 	pages := host.NewModule("app:pages").Func("fetchPage", host.Fn(func(context.Context, page) (string, error) { return "", nil }))
 	dts := gostd.DTS() + "\n" + host.LibDTS() + "\n" + pages.DTS()
-	// The design's example leaves urls untyped, which --strict rejects; the
-	// checked copy says what it is.
+	// crawlJS leaves urls untyped, which --strict rejects.
 	crawl := "// @ts-check\n" + strings.Replace(crawlJS, "export async function crawl", "/** @param {string[]} urls */\nexport async function crawl", 1)
 	files := map[string]string{"modules.d.ts": dts, "crawl.js": crawl, "surface.js": surfaceJS}
 	if out, err := tsctest.Check(t, tsc, files); err != nil {
@@ -145,7 +144,7 @@ declare module "ajar:go/granted" {
 	}
 }
 
-// onSaveJS is the design's shared-channel script.
+// onSaveJS sends an Event on a granted channel.
 const onSaveJS = `// @ts-check
 import { inbox } from "ajar:go/granted";
 

@@ -15,8 +15,15 @@ import (
 
 // selectCase is one case of go.select: a receive, a send of a decoded value
 // whose bytes are already charged, or a timeout on the sandbox's clock.
+// The op of a select case, numbered as the shim numbers them.
+const (
+	opRecv = iota
+	opSend
+	opAfter
+)
+
 type selectCase struct {
-	op   int // 0 recv, 1 send, 2 after; the shim's numbering
+	op   int
 	ch   jsChan
 	val  any
 	size int64
@@ -61,14 +68,14 @@ func (st *state) nSelect(ctx context.Context, args []ekuma.Value) (any, error) {
 	var hs []*handle
 	refund := func() {
 		for _, c := range cases {
-			if c.op == 1 {
+			if c.op == opSend {
 				c.ch.account().charge(0, -c.size)
 			}
 		}
 	}
 	for _, r := range raws {
 		c := selectCase{op: r.op}
-		if c.op == 2 {
+		if c.op == opAfter {
 			c.d = millis(r.ms)
 			cases = append(cases, c)
 			continue
@@ -79,7 +86,7 @@ func (st *state) nSelect(ctx context.Context, args []ekuma.Value) (any, error) {
 			return nil, err
 		}
 		c.ch = ch
-		if c.op == 1 {
+		if c.op == opSend {
 			if c.val, c.size, err = ch.in(r.data.String()); err != nil {
 				refund()
 				return nil, err
@@ -95,7 +102,7 @@ func (st *state) nSelect(ctx context.Context, args []ekuma.Value) (any, error) {
 		}
 	}
 	// Channel waits are not reported as blocked: a goroutine that has just
-	// received cannot be told from one still waiting (see docs/DECISIONS.md).
+	// received cannot be told from one still waiting.
 	return st.wait(hs, uctx, nil, func(ctx context.Context) string { return st.runSelect(ctx, cases) }), nil
 }
 
@@ -105,7 +112,7 @@ func (st *state) nSelect(ctx context.Context, args []ekuma.Value) (any, error) {
 func (st *state) runSelect(ctx context.Context, cases []selectCase) string {
 	var sends []jsChan
 	for _, c := range cases {
-		if c.op == 1 && !slices.ContainsFunc(sends, func(s jsChan) bool { return s.id() == c.ch.id() }) {
+		if c.op == opSend && !slices.ContainsFunc(sends, func(s jsChan) bool { return s.id() == c.ch.id() }) {
 			sends = append(sends, c.ch)
 		}
 	}
@@ -116,7 +123,7 @@ func (st *state) runSelect(ctx context.Context, cases []selectCase) string {
 	}
 	refundSends := func(except int) {
 		for i, c := range cases {
-			if c.op == 1 && i != except {
+			if c.op == opSend && i != except {
 				c.ch.account().charge(0, -c.size)
 			}
 		}
@@ -133,9 +140,9 @@ func (st *state) runSelect(ctx context.Context, cases []selectCase) string {
 	sc := make([]reflect.SelectCase, 0, len(cases)+len(sends)+1)
 	for _, c := range cases {
 		switch c.op {
-		case 0:
+		case opRecv:
 			sc = append(sc, c.ch.recvCase())
-		case 1:
+		case opSend:
 			sc = append(sc, c.ch.sendCase(c.val))
 		default:
 			t := st.clock.NewTimer(c.d)
@@ -160,7 +167,7 @@ func (st *state) runSelect(ctx context.Context, cases []selectCase) string {
 	refundSends(chosen)
 	c := cases[chosen]
 	res := `{"index":` + strconv.Itoa(chosen)
-	if c.op != 0 {
+	if c.op != opRecv {
 		return envValue(res + `,"ok":true}`)
 	}
 	if !ok {

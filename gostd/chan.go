@@ -10,7 +10,7 @@ import (
 )
 
 // ErrChanClosed reports a send on a closed channel, or closing it twice.
-// Go panics in both cases; gostd returns this error instead.
+// Go panics in both cases, and gostd returns this error instead.
 var ErrChanClosed = errors.New("gostd: channel is closed")
 
 // Chan is a Go channel of T that Go and sandboxes can share. Sending on a
@@ -73,7 +73,7 @@ func (ch *Chan[T]) TrySend(v T) (bool, error) {
 }
 
 // Recv receives a value. ok is false once the channel is closed and drained,
-// or if ctx ends first; check ctx.Err to tell them apart.
+// or if ctx ends first. Check ctx.Err to tell them apart.
 func (ch *Chan[T]) Recv(ctx context.Context) (v T, ok bool) {
 	v, ok, _ = ch.recv(ctx)
 	return v, ok

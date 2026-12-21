@@ -2,8 +2,6 @@
 
 package gostd_test
 
-// The M2 demo criteria from docs/M2.md.
-
 import (
 	"context"
 	"errors"
@@ -22,7 +20,7 @@ import (
 	"github.com/JayJamieson/ajar/source"
 )
 
-// crawlJS is the design's worker-pool example, unchanged.
+// crawlJS fetches URLs with 8 workers and at most 4 fetches in flight.
 const crawlJS = `import * as go from "ajar:go";
 import { fetchPage } from "app:pages";
 
@@ -47,9 +45,9 @@ export async function crawl(urls) {
 }
 `
 
-// Demo 1: the worker pool runs, every URL is fetched, and the semaphore keeps
-// at most 4 fetches running at once.
-func TestDemo1WorkerPool(t *testing.T) {
+// The worker pool fetches every URL, and the semaphore keeps at most 4
+// fetches running at once.
+func TestWorkerPool(t *testing.T) {
 	leakcheck.Check(t)
 	var running, peak, calls atomic.Int32
 	type page struct {
@@ -94,14 +92,14 @@ func TestDemo1WorkerPool(t *testing.T) {
 	t.Logf("50 pages crawled by 8 workers, at most %d fetches at once", peak.Load())
 }
 
-// Event is the design's shared-channel element type.
+// Event is the element type of a channel Go grants to JavaScript.
 type Event struct {
 	Kind string `json:"kind"`
 	ID   int64  `json:"id"`
 }
 
-// Demo 2: a Go goroutine reads a granted channel that JavaScript writes to.
-func TestDemo2GoReadsGrantedChannel(t *testing.T) {
+// A Go goroutine reads a granted channel that JavaScript writes to.
+func TestGoReadsGrantedChannel(t *testing.T) {
 	leakcheck.Check(t)
 	inbox := gostd.NewChan[Event](256)
 	dir := sbtest.WriteDir(t, map[string]string{"main.js": `
@@ -185,14 +183,14 @@ func holdAndWait(t *testing.T, end endSandbox) {
 	}
 }
 
-// Demo 3: closing a sandbox releases a held lock and cancels a pending recv.
-func TestDemo3CloseReleasesAndCancels(t *testing.T) {
+// Closing a sandbox releases a held lock and cancels a pending recv.
+func TestCloseReleasesAndCancels(t *testing.T) {
 	leakcheck.Check(t)
 	holdAndWait(t, func(t *testing.T, sb sandbox.Sandbox) { sb.Close() })
 }
 
-// Demo 4: poisoning releases the same way, before the poisoning call returns.
-func TestDemo4PoisonReleasesAndCancels(t *testing.T) {
+// Poisoning releases the same way, before the poisoning call returns.
+func TestPoisonReleasesAndCancels(t *testing.T) {
 	leakcheck.Check(t)
 	holdAndWait(t, func(t *testing.T, sb sandbox.Sandbox) {
 		if _, err := sb.Call(sbtest.Context(t), "spin"); !errors.Is(err, sandbox.ErrDeadline) {
@@ -201,8 +199,7 @@ func TestDemo4PoisonReleasesAndCancels(t *testing.T) {
 	})
 }
 
-// The control for demos 3 and 4: while the sandbox lives, its pending recv
-// takes a value Go sends.
+// While the sandbox lives, its pending recv takes a value Go sends.
 func TestPendingRecvReceivesWhileAlive(t *testing.T) {
 	leakcheck.Check(t)
 	mu := gostd.NewMutex()

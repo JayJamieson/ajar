@@ -72,8 +72,8 @@ func describe(err error) (name, msg, code string) {
 	return "HostError", "host function failed", "ERR_HOST"
 }
 
-// Envelopes are the JSON strings that asynchronous natives settle with; the
-// shim's settle unpacks them, throwing for "e".
+// Envelopes are the JSON strings that asynchronous natives settle with. The
+// shim's settle unpacks them and throws for "e".
 const envEmpty = "{}"
 
 func envValue(json string) string { return `{"v":` + json + "}" }

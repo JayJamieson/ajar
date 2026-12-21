@@ -162,8 +162,8 @@ func (s *weighted) grant() {
 }
 
 // Mutex is a mutual-exclusion lock whose Lock can be cancelled. It is safe
-// to share between goroutines and sandboxes. The zero value is not usable;
-// call NewMutex.
+// to share between goroutines and sandboxes. The zero value is not usable.
+// Call NewMutex.
 type Mutex struct{ s weighted }
 
 // NewMutex returns an unlocked mutex.
@@ -359,7 +359,7 @@ func NewOnce() *Once { return &Once{done: make(chan struct{})} }
 
 // Do runs f if no caller has started a function on o, and waits for the
 // result of whichever function started first. If ctx ends first, Do returns
-// ctx's cause; a function already running keeps running.
+// ctx's cause, and a function already running keeps running.
 func (o *Once) Do(ctx context.Context, f func() (json.RawMessage, error)) (json.RawMessage, error) {
 	if o.start() {
 		o.run(f)

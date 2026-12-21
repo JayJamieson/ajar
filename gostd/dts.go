@@ -32,7 +32,7 @@ declare module "ajar:go" {
   export type In<K extends Kind> = KindTypes[K][0];
   export type Out<K extends Kind> = KindTypes[K][1];
 
-  /** Every handle is released by free() or a using declaration; use after free throws TypeError. */
+  /** Every handle is released by free() or a using declaration. Use after free throws TypeError. */
   export interface Handle {
     free(): void;
     [Symbol.dispose](): void;
@@ -121,7 +121,7 @@ declare module "ajar:go" {
     wait(options?: WaitOptions): Promise<void>;
   }
   export interface Once extends Handle {
-    /** Runs fn the first time only; every caller gets its result as JSON. */
+    /** Runs fn the first time only. Every caller gets its result as JSON. */
     do<R>(fn: () => R | PromiseLike<R>): Promise<R>;
   }
   export interface Context extends Handle {
@@ -144,7 +144,7 @@ declare module "ajar:go" {
   export function waitGroup(): WaitGroup;
   export function once(): Once;
   export function context(parent?: Context): Context;
-  /** s[i] and s.length for a slice, m.key for a map's entries; methods take precedence. */
+  /** s[i] and s.length for a slice, m.key for a map's entries. Methods take precedence. */
   export function indexed<T, O>(s: Slice<T, O>): Slice<T, O> & { [index: number]: O | undefined; readonly length: number };
   export function indexed<K extends MapKey, T, O>(m: GoMap<K, T, O>): GoMap<K, T, O> & { [key: string]: any };
 

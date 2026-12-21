@@ -10,8 +10,8 @@ import (
 )
 
 // The natives are the Go side of shim.js. Only the shim calls them, after it
-// has checked argument types and element kinds; the first argument is the
-// handle object, except for the constructors' object to attach to.
+// has checked argument types and element kinds. The first argument is the
+// handle object, or for a constructor the object to attach to.
 
 func (st *state) natives() map[string]native {
 	return map[string]native{
@@ -568,8 +568,8 @@ func (st *state) wgWait(_ context.Context, args []ekuma.Value) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Take the zero channel now, on the owner goroutine: the wait ends when
-	// the counter reaches zero after this call, even if an add reopens it
+	// Take the zero channel now, on the owner goroutine. The wait then ends
+	// when the counter reaches zero after this call, even if an add reopens it
 	// before the goroutine runs, and the stall probe asks the same channel.
 	zero := v.wg.zeroChan()
 	reached := func() bool {

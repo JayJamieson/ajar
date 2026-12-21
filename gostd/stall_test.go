@@ -74,7 +74,7 @@ func TestSelfDeadlockStalls(t *testing.T) {
 	for _, fn := range []string{"lockTwice", "semaphore", "rwUpgrade", "waitGroup", "onceWaitsOnItself", "contextNeverCancelled", "localContextOption"} {
 		stalls(t, sb, fn)
 	}
-	// The stalled lock is still waiting; a later call releases it.
+	// The stalled lock is still waiting, and a later call releases it.
 	if got := sbtest.Call(t, sb, "unlockAndWait"); got != "false" {
 		t.Fatalf("unlockAndWait() = %s; want the stalled waiter to hold the lock", got)
 	}
@@ -201,7 +201,7 @@ func TestRunIdlesOnSelfDeadlock(t *testing.T) {
 }
 
 // Channel waits are not detected: a recv nothing will send to waits until
-// the deadline (see docs/DECISIONS.md for why).
+// the deadline.
 func TestChannelWaitIsNotDetected(t *testing.T) {
 	leakcheck.Check(t)
 	sb := newGo(t, gostd.Options{}, `export async function recv() { await go.chan().recv(); }`,

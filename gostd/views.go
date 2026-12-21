@@ -13,10 +13,10 @@ import (
 )
 
 // codec carries elements of type T across the bridge. A sandbox-allocated
-// primitive stores canonical JSON (T is string) and is charged its length; a
+// primitive stores canonical JSON (T is string) and is charged its length. A
 // granted one decodes into Go's T and is charged nothing.
 type codec[T any] struct {
-	kind string // what the shim checks before encoding: a Contracts kind, or "key"
+	kind string // what the shim checks before encoding: one of kinds, or "key"
 	in   func(data string) (T, error)
 	out  func(v T) (string, error)
 	size func(v T) int64
@@ -70,8 +70,8 @@ func grantCodec[T any]() (codec[T], error) {
 }
 
 // kindOf is the kind JavaScript checks for a granted element type: one of
-// the Contracts' kinds when T is exactly that, json otherwise, and "" for a
-// primitive without elements (nil).
+// kinds when T is exactly that, json otherwise, and "" for a primitive
+// without elements (nil).
 func kindOf(t reflect.Type) string {
 	if t == nil {
 		return ""
@@ -461,7 +461,7 @@ func (v *onceView) release() {
 	}
 }
 
-// contextView is a Context; one the sandbox created is cancelled when its
+// contextView is a Context. One the sandbox created is cancelled when its
 // handle ends, which also detaches it from a granted parent.
 type contextView struct {
 	c     *Context

@@ -17,7 +17,7 @@
 //	gostd.Install(gostd.Options{Grant: map[string]any{"inbox": inbox}})
 //
 // Elements cross as JSON, by the same rules as host functions. Blocking
-// methods return promises; a goroutine waits and the sandbox's event loop
+// methods return promises. A goroutine waits and the sandbox's event loop
 // settles the promise. A sandbox's handles end when it is closed or poisoned,
 // or when free() is called: pending operations stop, and the locks, permits,
 // WaitGroup counts and running Once that the sandbox holds are released.
@@ -103,7 +103,7 @@ type state struct {
 	// the handle is live, and the end releases what is recorded.
 	mu sync.Mutex
 
-	root    context.Context // parent of every handle's context; ends with the sandbox
+	root    context.Context // parent of every handle's context, ends with the sandbox
 	endRoot context.CancelCauseFunc
 	ops     sync.WaitGroup // goroutines started by gostd in this sandbox
 
@@ -116,7 +116,7 @@ type state struct {
 type handle struct {
 	st    *state
 	v     view
-	acct  *account // what the handle is charged; nil if it is granted, not allocated
+	acct  *account // what the handle is charged, nil if it is granted
 	ctx   context.Context
 	end   context.CancelCauseFunc
 	ops   sync.WaitGroup // goroutines operating on the handle
@@ -306,7 +306,7 @@ func (st *state) end() {
 }
 
 // keep records an acquisition with record, unless the handle has ended. It
-// reports whether it recorded; if not, the caller must undo the acquisition.
+// reports whether it recorded. If not, the caller must undo the acquisition.
 func (h *handle) keep(record func()) bool {
 	h.st.mu.Lock()
 	defer h.st.mu.Unlock()
