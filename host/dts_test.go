@@ -60,24 +60,7 @@ type Embedded struct {
 type Pair[T any] struct{ First, Second T }
 
 func TestDTSShapes(t *testing.T) {
-	m := host.NewModule("app:shapes").
-		Func("tree", host.Fn(func(_ context.Context, n *Node) (Node, error) { return Node{}, nil })).
-		Func("record", host.Fn(func(_ context.Context, e Event) ([]Event, error) { return nil, nil })).
-		Func("pair", host.Fn(func(_ context.Context, p Pair[int]) (struct {
-			Sum   int      `json:"sum"`
-			Bytes []byte   `json:"bytes"`
-			Wait  []string `json:"wait"`
-		}, error) {
-			return struct {
-				Sum   int      `json:"sum"`
-				Bytes []byte   `json:"bytes"`
-				Wait  []string `json:"wait"`
-			}{}, nil
-		})).
-		Func("anything", host.Fn(func(_ context.Context, v any) (map[string][]*int64, error) { return nil, nil })).
-		Const("version", "1.2.3").
-		Const("limits", map[string]int{"a": 1})
-	got := m.DTS()
+	got := shapesModule().DTS()
 	for _, want := range []string{
 		"export interface Node {\n    name: string;\n    children?: (Node | null)[];\n  }",
 		"export function tree(args?: Node | null): Promise<Node>;",
@@ -100,4 +83,25 @@ func TestDTSShapes(t *testing.T) {
 			t.Errorf("DTS contains %q:\n%s", unwanted, got)
 		}
 	}
+}
+
+// shapesModule exercises every kind of type DTS renders.
+func shapesModule() *host.Module {
+	return host.NewModule("app:shapes").
+		Func("tree", host.Fn(func(_ context.Context, n *Node) (Node, error) { return Node{}, nil })).
+		Func("record", host.Fn(func(_ context.Context, e Event) ([]Event, error) { return nil, nil })).
+		Func("pair", host.Fn(func(_ context.Context, p Pair[int]) (struct {
+			Sum   int      `json:"sum"`
+			Bytes []byte   `json:"bytes"`
+			Wait  []string `json:"wait"`
+		}, error) {
+			return struct {
+				Sum   int      `json:"sum"`
+				Bytes []byte   `json:"bytes"`
+				Wait  []string `json:"wait"`
+			}{}, nil
+		})).
+		Func("anything", host.Fn(func(_ context.Context, v any) (map[string][]*int64, error) { return nil, nil })).
+		Const("version", "1.2.3").
+		Const("limits", map[string]int{"a": 1})
 }
