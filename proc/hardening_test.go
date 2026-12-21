@@ -94,6 +94,46 @@ func TestUnansweredCallIsKilledAtGrace(t *testing.T) {
 	}
 }
 
+// A child whose sandbox is poisoned exits without waiting for Close, so a
+// poisoned sandbox that is never closed holds no process.
+func TestPoisonedChildExitsWithoutClose(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newChild(t, params{Dir: writeScripts(t), Deadline: 50 * time.Millisecond}, proc.Options{})
+	sbtest.Load(t, sb, "main.js")
+	pid := pidOf(t, sb)
+	if _, err := sb.Call(sbtest.Context(t), "spin"); !errors.Is(err, sandbox.ErrDeadline) || errors.Is(err, proc.ErrExited) {
+		t.Fatalf("err = %v, want the child's own deadline", err)
+	}
+	waitGone(t, pid, 2*time.Second)
+}
+
+// Close ends a child whose VM is stuck in Go code within Grace; in-process,
+// Close would wait for the VM forever.
+func TestCloseEndsAStuckChild(t *testing.T) {
+	leakcheck.Check(t)
+	const grace = 200 * time.Millisecond
+	sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{Grace: grace})
+	sbtest.Load(t, sb, "main.js")
+	pid := pidOf(t, sb)
+	stuck := make(chan error, 1)
+	go func() {
+		_, err := sb.Call(context.Background(), "blockVM")
+		stuck <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	sb.Close()
+	if took := time.Since(start); took > 3*grace {
+		t.Errorf("Close took %v with Grace %v", took, grace)
+	}
+	if err := <-stuck; err != sandbox.ErrClosed {
+		t.Fatalf("the stuck call: err = %v, want ErrClosed", err)
+	}
+	if !gone(pid) {
+		t.Fatalf("child %d outlived Close", pid)
+	}
+}
+
 // A request whose context ends while it waits behind a stuck one returns at
 // once, unpoisoned, as it does in-process.
 func TestQueuedRequestEndsWithoutWaiting(t *testing.T) {
