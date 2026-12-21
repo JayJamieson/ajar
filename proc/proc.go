@@ -109,6 +109,12 @@ type Options struct {
 	// context or deadline ends, and to exit after Close or after its parent
 	// dies, before it is killed. Zero means one second.
 	Grace time.Duration
+	// StartTimeout bounds the time from starting a child to its Main's first
+	// frame, whatever New's context allows: package init and main up to
+	// Main, but not the Builder. A child that takes longer is killed. Zero
+	// means three seconds, 12 times the slowest start measured (250 ms
+	// under -race with 16 children starting at once).
+	StartTimeout time.Duration
 	// Log receives the child's console records. Nil means slog.Default().
 	Log *slog.Logger
 	// Stderr receives the child's standard output and standard error. Nil
@@ -167,8 +173,8 @@ func Main(build Builder) {
 // New starts a child process running Options.Path, which must call Main,
 // and returns a sandbox served by it once the child's Builder and
 // sandbox.New have succeeded. ctx bounds the start, not the sandbox. A
-// child that has not called Main 3 s after it started is killed, whatever
-// ctx allows. If the child exits before it is ready, the error matches
+// child that has not called Main within Options.StartTimeout (3 s by
+// default) is killed, whatever ctx allows. If the child exits before it is ready, the error matches
 // ErrExited. New fails in a child process, so a child sandbox cannot start
 // children of its own.
 func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
@@ -183,11 +189,16 @@ func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 		return nil, errMemoryLimitUnsupported
 	case opts.Grace < 0:
 		return nil, fmt.Errorf("proc: Options.Grace is negative (%v)", opts.Grace)
+	case opts.StartTimeout < 0:
+		return nil, fmt.Errorf("proc: Options.StartTimeout is negative (%v)", opts.StartTimeout)
 	case len(opts.Params) > 0 && !json.Valid(opts.Params):
 		return nil, errors.New("proc: Options.Params is not JSON")
 	}
 	if opts.Grace == 0 {
 		opts.Grace = time.Second
+	}
+	if opts.StartTimeout == 0 {
+		opts.StartTimeout = defaultStartTimeout
 	}
 	if opts.Log == nil {
 		opts.Log = slog.Default()

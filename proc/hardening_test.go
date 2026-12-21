@@ -624,3 +624,49 @@ func TestChildRefusesNew(t *testing.T) {
 		t.Fatalf("err = %v, want New refused in the child", err)
 	}
 }
+
+// TestStartTimeout starts a program that never calls Main. New ends after
+// Options.StartTimeout when it is set, and after three seconds when it is
+// zero, and a child that starts in time is unaffected by a short one.
+func TestStartTimeout(t *testing.T) {
+	prog := filepath.Join(t.TempDir(), "server")
+	if err := os.WriteFile(prog, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		timeout  time.Duration
+		min, max time.Duration
+		says     string
+	}{
+		{"custom", 300 * time.Millisecond, 300 * time.Millisecond, 2 * time.Second, "300ms"},
+		{"default", 0, 3 * time.Second, 5 * time.Second, "3s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leakcheck.Check(t)
+			start := time.Now()
+			sb, err := proc.New(context.Background(), proc.Options{Path: prog, Grace: 200 * time.Millisecond, StartTimeout: tc.timeout})
+			el := time.Since(start)
+			if err == nil {
+				sb.Close()
+				t.Fatal("New succeeded for a program that never calls Main")
+			}
+			if el < tc.min || el > tc.max {
+				t.Errorf("New returned after %v; want between %v and %v", el, tc.min, tc.max)
+			}
+			if !errors.Is(err, proc.ErrExited) || !strings.Contains(err.Error(), "killed "+tc.says+" after it started") {
+				t.Errorf("New = %v; want ErrExited, naming %s", err, tc.says)
+			}
+		})
+	}
+	t.Run("in time", func(t *testing.T) {
+		leakcheck.Check(t)
+		sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{StartTimeout: 2 * time.Second})
+		sbtest.Load(t, sb, "main.js")
+	})
+	t.Run("negative", func(t *testing.T) {
+		if _, err := proc.New(context.Background(), proc.Options{StartTimeout: -time.Second}); err == nil {
+			t.Error("New accepted a negative StartTimeout")
+		}
+	})
+}
