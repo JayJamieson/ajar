@@ -275,6 +275,8 @@ var bgLine = regexp.MustCompile(`"data":"bg \d+ (\d+) ([^"]+)"`)
 
 // editLastBackgroundTick changes the counter of the tick that the last "bg"
 // console line shows, in the journal line of the Go result that carried it.
+// Both lines are found by the tick's counter and time together, so that
+// another tick at the same time cannot match.
 // It returns the edited journal, that line, and the line that shows it.
 func editLastBackgroundTick(t *testing.T, journal []byte) (edited []byte, opLine, showLine int) {
 	t.Helper()
@@ -288,19 +290,16 @@ func editLastBackgroundTick(t *testing.T, journal []byte) (edited []byte, opLine
 	if at == "" {
 		t.Fatal("the journal has no background console line")
 	}
+	old := `\"n\":` + counter + `,`
 	for i, l := range ls {
-		if strings.Contains(l, `"k":"op"`) && strings.Contains(l, at) {
-			old := `\"n\":` + counter + `,`
-			if !strings.Contains(l, old) {
-				t.Fatalf("journal line %d has no %s: %s", i+1, old, l)
-			}
+		if strings.Contains(l, `"k":"op"`) && strings.Contains(l, at) && strings.Contains(l, old) {
 			ls[i] = strings.Replace(l, old, `\"n\":4242,`, 1)
 			opLine = i + 1
 			break
 		}
 	}
 	for i := opLine; i < len(ls); i++ {
-		if strings.Contains(ls[i], at) {
+		if strings.Contains(ls[i], " "+counter+" "+at) {
 			showLine = i + 1
 			break
 		}
