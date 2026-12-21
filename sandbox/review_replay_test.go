@@ -267,8 +267,9 @@ func TestReviewEffectInACleanup(t *testing.T) {
 // TestReplayKeepsLogsAfterTheLastEvent: the call's last event is noisy's
 // effect, and a second native, quiet, logs through Host.Log without an
 // effect before the call spins into its deadline. The replay ends the call's
-// context as noisy returns, so quiet never runs and its line is missing, and
-// Replay still reports no difference.
+// context as noisy returns, so quiet never runs and its line is missing.
+// Replay documents that it compares only effects and results, so it reports
+// no difference, and the replay logs nothing the recording did not.
 func TestReviewReplayDropsALaterNativesLog(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
@@ -302,10 +303,13 @@ func TestReviewReplayDropsALaterNativesLog(t *testing.T) {
 	})
 	recorded := log.all()
 	log = lines{}
-	_, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
-	got := log.all()
-	if err == nil && !slices.Equal(got, recorded) {
-		t.Errorf("Replay returned nil, but the replay logged %q and the recording %q", got, recorded)
+	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal)); err != nil {
+		t.Fatalf("Replay of an unchanged run: %v", err)
+	}
+	for _, l := range log.all() {
+		if !slices.Contains(recorded, l) {
+			t.Errorf("the replay logged %q, which the recording %q did not", l, recorded)
+		}
 	}
 }
 

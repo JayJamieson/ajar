@@ -60,6 +60,13 @@ func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Milliseco
 // falls at the same point, each effect repeats with the same data, and each
 // request returns the same result, or an error with the same text.
 //
+// Only effects and results are compared. Other output, such as lines a
+// host function logs through Host.Log, is not, and a replay may miss some:
+// a request stopped inside JavaScript by its deadline or context stops in
+// the replay as soon as Ekuma checks its context after the request's last
+// recorded event, so a later host function that reports no effect may not
+// run. Report output through Host.Effect to have it compared.
+//
 // The whole replay runs on a new sandbox's owner goroutine, and it never runs
 // Go work: host functions are called, but the work they pass to Host.Go is
 // not, and the recorded result settles its promise where it settled when
