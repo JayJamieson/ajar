@@ -332,10 +332,13 @@ func (c *child) kill(id uint64, reason error) {
 // idempotent.
 func (c *child) Close() error {
 	c.closeOnce.Do(func() {
+		// closed and closing change together, so a request that finds the
+		// child gone without a poison, because Close was called, sees
+		// ErrClosed.
 		c.mu.Lock()
 		c.closed = true
-		c.mu.Unlock()
 		close(c.closing)
+		c.mu.Unlock()
 		c.stopWriting()
 		c.closeKill = time.AfterFunc(c.opts.Grace, func() { c.cmd.Process.Kill() })
 	})
