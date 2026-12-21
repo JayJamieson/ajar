@@ -406,3 +406,33 @@ func TestBareSandboxHasNoPlatformGlobals(t *testing.T) {
 		t.Fatalf("probe() = %s\nwant      %s", got, want)
 	}
 }
+
+func TestCallBridgeBytesLimit(t *testing.T) {
+	leakcheck.Check(t)
+	dir := writeDir(t, map[string]string{"main.js": `
+		export function echo(x) { return x; }
+		export function big() { return "x".repeat(100); }
+	`})
+	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Limits: limits.Call{MaxBridgeBytes: 50}})
+	mustLoad(t, sb, "main.js")
+	ctx := testContext(t)
+	isLimit := func(err error) bool {
+		e, ok := errors.AsType[*limits.Error](err)
+		return ok && e.Limit == limits.BridgeBytes
+	}
+	if got := call(t, sb, "echo", "small"); got != `"small"` {
+		t.Fatalf("echo = %s", got)
+	}
+	if _, err := sb.Call(ctx, "echo", jsonArgs(t, strings.Repeat("y", 60))...); !isLimit(err) {
+		t.Fatalf("large argument: err = %v", err)
+	}
+	if _, err := sb.Call(ctx, "big"); !isLimit(err) {
+		t.Fatalf("large result: err = %v", err)
+	}
+	if sb.Poisoned() {
+		t.Fatal("a limit poisoned the sandbox")
+	}
+	if got := call(t, sb, "echo", "again"); got != `"again"` {
+		t.Fatalf("each call gets a fresh budget: echo = %s", got)
+	}
+}

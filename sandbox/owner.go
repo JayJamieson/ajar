@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/JayJamieson/ajar/limits"
 	"github.com/hajimehoshi/ekuma"
 )
 
@@ -125,9 +126,9 @@ func (s *sandbox) poison(cause error) error {
 }
 
 // callContext derives the context of a Load or Call: ctx, ended by Close or
-// poisoning, with limits.Call.Deadline starting now.
+// poisoning, with limits.Call.Deadline starting now and a fresh limits.Budget.
 func (s *sandbox) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := s.runContext(ctx)
+	ctx, cancel := s.runContext(limits.NewContext(ctx, limits.NewBudget(s.cfg.Limits)))
 	if d := s.cfg.Limits.Deadline; d > 0 {
 		var cancelT context.CancelFunc
 		ctx, cancelT = context.WithDeadlineCause(ctx, time.Now().Add(d), ErrDeadline)
