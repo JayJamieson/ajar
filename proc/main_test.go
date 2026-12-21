@@ -43,6 +43,10 @@ func TestMain(m *testing.M) {
 		proc.Main(build)
 		os.Exit(orphaner())
 	}
+	if role := reviewRoles[os.Getenv(roleEnv)]; role != nil {
+		proc.Main(build)
+		os.Exit(role())
+	}
 	// In a child this serves the sandbox and exits; here it returns.
 	proc.Main(build)
 	// A race-enabled child sleeps a second as it exits, to let racing
