@@ -68,7 +68,7 @@ func isForbiddenDomain(c rune) bool {
 // ASCII" uses when beStrict is false: CheckHyphens=false, CheckBidi=true,
 // CheckJoiners=true, UseSTD3ASCIIRules=false, Transitional_Processing=false
 // and VerifyDnsLength=false. MapForLookup supplies the UTS #46 mapping and
-// label validation; the options after it override its stricter defaults.
+// label validation, and the options after it override its stricter defaults.
 var idnaProfile = idna.New(
 	idna.MapForLookup(),
 	idna.Transitional(false),
@@ -121,11 +121,11 @@ func parseIPv4Number(s string) (uint64, bool) {
 		return 0, true
 	}
 	if strings.Trim(s, radixDigits[base]) != "" {
-		return 0, false // a non-digit; ParseUint would report overflow first
+		return 0, false // ParseUint would report overflow before a later non-digit
 	}
 	n, err := strconv.ParseUint(s, base, 64)
 	if err != nil {
-		// Too large still counts as a number; the caller rejects its value.
+		// Too large still counts as a number. The caller rejects its value.
 		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
 			return 1 << 40, true
 		}

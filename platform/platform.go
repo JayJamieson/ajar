@@ -18,7 +18,8 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// Core installs every platform global the Contracts list.
+// Core installs Console, Timers, Encoding, StructuredClone, Performance,
+// Crypto and URL.
 func Core() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		for _, in := range []sandbox.Installer{Console(), Timers(), Encoding(), StructuredClone(), Performance(), Crypto(), URL()} {
@@ -51,7 +52,7 @@ func Console() sandbox.Installer {
 
 // Timers installs setTimeout, setInterval, clearTimeout, clearInterval and
 // queueMicrotask on the sandbox's event loop. Timer callbacks must be
-// functions; there is no string eval.
+// functions. There is no string eval.
 func Timers() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
@@ -66,8 +67,8 @@ func Timers() sandbox.Installer {
 	})
 }
 
-// millis converts a JavaScript delay in milliseconds to a Duration, without
-// overflowing; the sandbox applies the browser bounds.
+// millis converts a JavaScript delay in milliseconds to a Duration without
+// overflowing. The sandbox applies the browser bounds.
 func millis(ms float64) time.Duration {
 	if math.IsNaN(ms) || ms < 0 {
 		return 0
@@ -112,7 +113,7 @@ var consoleShim = newShim("ajar:console", `(log) => {
 		if (a instanceof Error) return a.stack || String(a);
 		if (typeof a === "bigint") return a + "n";
 		if (typeof a === "object" && a !== null) {
-			try { return stringify(a); } catch { /* fall through */ }
+			try { return stringify(a); } catch {}
 		}
 		try { return String(a); } catch { return Object.prototype.toString.call(a); }
 	}).join(" ");

@@ -4,14 +4,13 @@ package platform
 
 import "github.com/JayJamieson/ajar/sandbox"
 
-// StructuredClone installs structuredClone, written in JavaScript as the
-// design prescribes. It clones primitives, plain objects and arrays (own
-// enumerable string keys), Date, RegExp, Map, Set, ArrayBuffer, typed arrays,
-// DataView, Error types and primitive wrappers, keeping shared and cyclic
-// references. Functions, symbols, class instances' prototypes and other
-// objects with internal state (WeakMap, Promise, SharedArrayBuffer and so on)
-// are not cloneable: the first two throw an Error named "DataCloneError", as
-// does the transfer option, which is not supported.
+// StructuredClone installs structuredClone. It clones primitives, plain
+// objects and arrays (own enumerable string keys), Date, RegExp, Map, Set,
+// ArrayBuffer, typed arrays, DataView, Error types and primitive wrappers,
+// keeping shared and cyclic references. Other objects, class instances
+// included, clone as plain objects. Functions, symbols, WeakMap, WeakSet,
+// WeakRef, Promise, SharedArrayBuffer and the transfer option throw an Error
+// named "DataCloneError".
 func StructuredClone() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error { return run(h.VM(), &cloneShim) })
 }

@@ -57,8 +57,8 @@ func percentEncodeRune(r rune, set encodeSet) string {
 	return b.String()
 }
 
-// percentEncodeString UTF-8 percent-encodes s; when spaceAsPlus is set,
-// spaces become "+" as form encoding requires.
+// percentEncodeString UTF-8 percent-encodes s. With spaceAsPlus, spaces
+// become "+" as form encoding requires.
 func percentEncodeString(s string, set encodeSet) string { return encodeString(s, set, false) }
 
 // FormEncode encodes a name or value for application/x-www-form-urlencoded.

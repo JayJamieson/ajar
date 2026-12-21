@@ -7,10 +7,10 @@ import (
 	"unicode/utf8"
 )
 
-// DecodeUTF8 is the Encoding Standard's UTF-8 decoder. It replaces each maximal invalid
-// subsequence with U+FFFD, or reports !ok when fatal. When stream is set, an
-// incomplete sequence at the end is left undecoded and its length returned as
-// pending.
+// DecodeUTF8 is the Encoding Standard's UTF-8 decoder. It replaces each
+// maximal invalid subsequence with U+FFFD, or reports !ok when fatal. When
+// stream is set, an incomplete sequence at the end is left undecoded and its
+// length returned as pending.
 func DecodeUTF8(b []byte, fatal, stream bool) (text string, pending int, ok bool) {
 	var sb strings.Builder
 	sb.Grow(len(b))

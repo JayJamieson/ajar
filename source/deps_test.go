@@ -11,9 +11,9 @@ import (
 	"testing"
 )
 
-// TestLibraryGraphExcludesAWS guards the S3 decision: only the cli package,
-// for the stock binary, imports the AWS SDK. A consumer who uses source.S3 or
-// any other library package does not compile it.
+// TestLibraryGraphExcludesAWS pins that only the cli package imports the AWS
+// SDK, so a consumer of source.S3 or any other library package never compiles
+// it.
 func TestLibraryGraphExcludesAWS(t *testing.T) {
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(gobin); err != nil {

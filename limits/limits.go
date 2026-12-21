@@ -12,14 +12,14 @@ import (
 
 // Call bounds a single Sandbox.Call or Load. A zero field means no limit.
 type Call struct {
-	Deadline       time.Duration // wall time per call; on expiry the VM is poisoned
+	Deadline       time.Duration // wall time per call, after which the VM is poisoned
 	MaxHostCalls   int           // host-function calls per call
 	MaxBridgeBytes int           // JSON bytes crossing in either direction per call
 }
 
 // Budget counts one call's use against its Call limits. The sandbox puts a
-// Budget in the context of each Load and Call; host bindings charge it. It is
-// safe for concurrent use, and a nil *Budget has no limits.
+// Budget in the context of each Load and Call, and host bindings charge it. It
+// is safe for concurrent use, and a nil *Budget has no limits.
 type Budget struct {
 	limits      Call
 	hostCalls   atomic.Int64
@@ -49,7 +49,7 @@ func (b *Budget) HostCall() error {
 		return nil
 	}
 	if n := b.hostCalls.Add(1); n > int64(b.limits.MaxHostCalls) {
-		b.hostCalls.Add(-1) // a refused call is not charged
+		b.hostCalls.Add(-1)
 		return &Error{Limit: HostCalls, Max: int64(b.limits.MaxHostCalls)}
 	}
 	return nil
@@ -62,7 +62,7 @@ func (b *Budget) Bridge(n int) error {
 		return nil
 	}
 	if total := b.bridgeBytes.Add(int64(n)); total > int64(b.limits.MaxBridgeBytes) {
-		b.bridgeBytes.Add(-int64(n)) // refused bytes are not charged
+		b.bridgeBytes.Add(-int64(n))
 		return &Error{Limit: BridgeBytes, Max: int64(b.limits.MaxBridgeBytes)}
 	}
 	return nil

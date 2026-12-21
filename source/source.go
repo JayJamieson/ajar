@@ -17,14 +17,13 @@ import (
 
 // Source resolves module names to code.
 //
-// A sandbox calls Open for Load's entry module off its owner goroutine, so a
-// slow Open, such as an S3 round trip, delays only that Load: timers keep
-// firing and Go work keeps settling. Modules the entry imports, statically
-// or with import(), are opened by Ekuma's synchronous loader on the owner
-// goroutine, and a slow Open there stalls the whole sandbox until it
-// returns. Bundle a remote source's code to one file (esbuild --bundle) to
-// avoid that. It lasts until Ekuma exposes a parsed module's static imports
-// (docs/EKUMA-PATCHES.md, item 3).
+// A sandbox opens Load's entry module off its owner goroutine, so a slow
+// Open, such as an S3 round trip, delays only that Load. Ekuma's module
+// loader is synchronous, so modules the entry imports, statically or with
+// import(), are opened on the owner goroutine and a slow Open there stalls
+// the whole sandbox. Bundle a remote source's code to one file (esbuild
+// --bundle) to avoid that. Fetching imports ahead needs Ekuma to expose a
+// parsed module's static imports: https://github.com/hajimehoshi/ekuma/issues/38.
 type Source interface {
 	// Open returns module code and a version (content hash or tag) for the
 	// compile cache. name is a slash-separated path relative to the source

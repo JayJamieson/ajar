@@ -218,7 +218,7 @@ func isDoubleDot(s string) bool {
 }
 
 // basicParse is the basic URL parser. With a state override it modifies u in
-// place and reports false for failure; a "return" without failure reports true.
+// place and reports false for failure. A "return" without failure reports true.
 func basicParse(input string, base, u *URL, override state) bool {
 	in := []rune(input)
 	if override == noOverride {
@@ -662,7 +662,7 @@ func basicParse(input string, base, u *URL, override state) bool {
 				u.Fragment = &f
 			}
 		}
-		// The standard stops once a run leaves the pointer at EOF; a state
+		// The standard stops once a run leaves the pointer at EOF. A state
 		// that decremented the pointer at EOF sees EOF again.
 		if p >= len(in) {
 			return true

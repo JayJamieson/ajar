@@ -10,11 +10,10 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// Encoding installs TextEncoder, TextDecoder (UTF-8 only, as WHATWG Encoding
-// requires of TextEncoder and as the Contracts limit TextDecoder), atob and
-// btoa. Errors that the web platform raises as DOMException are Error objects
-// with the DOMException's name, such as "InvalidCharacterError", because the
-// sandbox has no DOMException.
+// Encoding installs TextEncoder, TextDecoder, atob and btoa. Both text
+// classes are UTF-8 only. Errors that the web platform raises as DOMException
+// are Error objects with the DOMException's name, such as
+// "InvalidCharacterError", because the sandbox has no DOMException.
 func Encoding() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
@@ -29,7 +28,7 @@ func Encoding() sandbox.Installer {
 		decode := vm.FuncOf("decode", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 			text, pending, ok := whatwg.DecodeUTF8(bytesOf(args[0], args[1].Int()), args[2].Bool(), args[3].Bool())
 			if !ok {
-				return nil, nil // the shim throws the TypeError
+				return nil, nil
 			}
 			return []any{text, pending}, nil
 		})

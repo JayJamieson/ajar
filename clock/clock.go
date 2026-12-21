@@ -99,7 +99,7 @@ func (f *Fake) setLocked(t time.Time) {
 	f.mu.Unlock()
 	sort.SliceStable(due, func(i, j int) bool { return due[i].when.Before(due[j].when) })
 	for _, ft := range due {
-		ft.c <- t // buffered with room for one; each timer fires once
+		ft.c <- t // never blocks: the channel holds one and each timer fires once
 	}
 }
 

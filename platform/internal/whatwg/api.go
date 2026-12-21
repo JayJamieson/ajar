@@ -33,8 +33,8 @@ func (u *URL) Parts() map[string]any {
 	}
 }
 
-// Set runs the URL API setter named prop with value. Only "href" can fail;
-// the other setters ignore input they cannot use, as the standard specifies.
+// Set runs the URL API setter named prop with value. Only "href" can fail.
+// The other setters ignore input they cannot use, as the standard specifies.
 func (u *URL) Set(prop, value string) error {
 	switch prop {
 	case "href":

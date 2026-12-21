@@ -14,7 +14,7 @@ import (
 
 // This file runs the web-platform-tests URL data in testdata the way WPT's
 // url-constructor, url-origin, url-setters and IdnaTestV2 tests do. Cases
-// that ajar fails are listed in testdata/known_failures.json and skipped; a
+// that ajar fails are listed in testdata/known_failures.json and skipped. A
 // listed case that passes fails the test, so the list cannot go stale.
 
 var updateKnownFailures = flag.Bool("update-known-failures", false, "rewrite testdata/known_failures.json from the current results")

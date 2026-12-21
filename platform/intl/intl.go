@@ -11,7 +11,8 @@
 // default locale.
 //
 // A program that imports this package must distribute the data notices that
-// Ekuma's docs/distribution.md lists.
+// Ekuma lists in
+// https://github.com/hajimehoshi/ekuma/blob/v0.6.0/docs/distribution.md.
 package intl
 
 import (

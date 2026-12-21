@@ -85,7 +85,6 @@ func (l *logBuf) logger() *slog.Logger {
 
 func TestCoreInstallsConsoleAndTimers(t *testing.T) {
 	leakcheck.Check(t)
-	// Every global the Contracts list.
 	sb := load(t, `export const kinds = () => [
 		console, setTimeout, setInterval, clearTimeout, clearInterval, queueMicrotask, URL, URLSearchParams,
 		TextEncoder, TextDecoder, structuredClone, atob, btoa, performance.now, crypto.getRandomValues, crypto.randomUUID,
