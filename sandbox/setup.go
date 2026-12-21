@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+
+package sandbox
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/hajimehoshi/ekuma"
+)
+
+// setup builds the VM on the owner goroutine and runs Config.Globals.
+func (s *sandbox) setup() (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("sandbox: setup panicked: %v", p)
+		}
+	}()
+	ctx := context.Background()
+	vm := new(ekuma.VM)
+	vm.SetClock(s.cfg.Clock.Now)
+	vm.SetRandomSource(randSource(s.cfg.Rand))
+	vm.SetModuleLoader(s.loadImport)
+	vm.SetUnhandledRejection(s.onUnhandledRejection)
+	s.vm = vm
+
+	// Keep the original JSON functions for Call, before any installer or
+	// script can replace them.
+	json, err := vm.Global().Get(ctx, "JSON")
+	if err != nil {
+		return err
+	}
+	if s.jsonParse, err = json.Get(ctx, "parse"); err != nil {
+		return err
+	}
+	if s.jsonStr, err = json.Get(ctx, "stringify"); err != nil {
+		return err
+	}
+
+	h := host{s}
+	for i, g := range s.cfg.Globals {
+		if err := g.Install(h); err != nil {
+			return fmt.Errorf("sandbox: Globals[%d]: %w", i, err)
+		}
+	}
+	return nil
+}

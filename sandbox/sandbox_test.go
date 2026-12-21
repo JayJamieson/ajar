@@ -183,66 +183,6 @@ func TestCompileCacheShared(t *testing.T) {
 	}
 }
 
-func TestConsoleLevels(t *testing.T) {
-	leakcheck.Check(t)
-	dir := writeDir(t, map[string]string{"main.js": `
-		console.log("log", 1, { a: [1, 2] }, null, undefined, 5n);
-		console.info("info");
-		console.warn("warn");
-		console.error("error", new TypeError("boom"));
-		console.debug("debug");
-	`})
-	logs := &logBuf{}
-	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Log: logs.logger(), Name: "c1"})
-	mustLoad(t, sb, "main.js")
-	out := logs.String()
-	for _, want := range []string{
-		`level=INFO msg="log 1 {\"a\":[1,2]} null undefined 5n" sandbox=c1`,
-		`level=INFO msg=info sandbox=c1`,
-		`level=WARN msg=warn sandbox=c1`,
-		`level=ERROR msg="error TypeError: boom`,
-		`level=DEBUG msg=debug sandbox=c1`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %s\nin:\n%s", want, out)
-		}
-	}
-}
-
-func TestTimerOrderAndClear(t *testing.T) {
-	leakcheck.Check(t)
-	dir := writeDir(t, map[string]string{"main.js": `
-		const log = [];
-		setTimeout(() => log.push("30"), 30);
-		setTimeout(() => log.push("10a"), 10);
-		setTimeout(() => log.push("10b"), 10);
-		const gone = setTimeout(() => log.push("cleared"), 5);
-		clearTimeout(gone);
-		let n = 0;
-		const iv = setInterval(() => { log.push("iv" + ++n); if (n === 2) clearInterval(iv); }, 8);
-		setTimeout(() => setTimeout(() => log.push("nested0"), 0), 20);
-		export function get() { return log; }
-		export function pending() {
-			clearTimeout("not a number");
-			return typeof setTimeout(() => {}, 1e12);
-		}
-	`})
-	clk := clock.NewFake(time.Unix(0, 0))
-	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Clock: clk})
-	mustLoad(t, sb, "main.js")
-	for range 40 {
-		clk.Advance(time.Millisecond)
-		call(t, sb, "get")
-	}
-	want := `["iv1","10a","10b","iv2","nested0","30"]`
-	if got := call(t, sb, "get"); got != want {
-		t.Fatalf("order = %s\nwant    %s", got, want)
-	}
-	if got := call(t, sb, "pending"); got != `"number"` {
-		t.Fatalf("pending() = %s", got)
-	}
-}
-
 func TestCallDuringRunAndConcurrency(t *testing.T) {
 	leakcheck.Check(t)
 	dir := writeDir(t, map[string]string{"main.js": `
@@ -444,5 +384,25 @@ func TestBusyIntervalDoesNotStarveRequests(t *testing.T) {
 	cancel()
 	if err := <-runErr; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run: %v", err)
+	}
+}
+
+func TestBareSandboxHasNoPlatformGlobals(t *testing.T) {
+	leakcheck.Check(t)
+	dir := writeDir(t, map[string]string{"main.js": `
+		export function probe() {
+			return ["console", "setTimeout", "setInterval", "clearTimeout", "queueMicrotask", "Intl"]
+				.map((k) => k + ":" + typeof globalThis[k]).join(" ");
+		}
+	`})
+	sb, err := sandbox.New(sandbox.Config{Source: source.Dir(dir)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sb.Close() })
+	mustLoad(t, sb, "main.js")
+	want := `"console:undefined setTimeout:undefined setInterval:undefined clearTimeout:undefined queueMicrotask:undefined Intl:undefined"`
+	if got := call(t, sb, "probe"); got != want {
+		t.Fatalf("probe() = %s\nwant      %s", got, want)
 	}
 }

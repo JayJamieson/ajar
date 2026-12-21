@@ -38,7 +38,7 @@ type Config struct {
 	Clock   clock.Clock   // Date and timers; nil means clock.Real()
 	Rand    io.Reader     // Math.random; nil means crypto/rand. If it also implements rand.Source (math/rand/v2) it is used directly.
 	Source  source.Source // resolves the entry module and its imports
-	Globals []Installer   // run in order on the fresh VM after the built-in globals
+	Globals []Installer   // run in order on the fresh VM; the sandbox installs nothing else (see platform.Core)
 	Limits  limits.Call
 	Log     *slog.Logger // console output; nil means slog.Default()
 	Cache   *Cache       // compiled modules; nil means the process-wide cache
@@ -110,8 +110,9 @@ func (e *poisonedError) Unwrap() error        { return e.cause }
 
 var nextID atomic.Uint64
 
-// New builds a sandbox: a fresh VM with console, timers and cfg.Globals
-// installed, owned by a new goroutine.
+// New builds a sandbox: a fresh VM, with cfg.Globals installed in order,
+// owned by a new goroutine. Without installers the VM has only the
+// ECMAScript built-ins: no console and no timers.
 func New(cfg Config) (Sandbox, error) {
 	if cfg.Clock == nil {
 		cfg.Clock = clock.Real()

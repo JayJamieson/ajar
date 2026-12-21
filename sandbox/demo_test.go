@@ -15,6 +15,7 @@ import (
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/limits"
+	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 )
@@ -206,7 +207,7 @@ func TestDemo5CloseDuringPendingTimer(t *testing.T) {
 		export async function wait() { await new Promise((r) => setTimeout(r, 3_600_000)); }
 	`})
 	clk := clock.NewFake(time.Unix(0, 0))
-	sb, err := sandbox.New(sandbox.Config{Source: source.Dir(dir), Clock: clk})
+	sb, err := sandbox.New(sandbox.Config{Source: source.Dir(dir), Clock: clk, Globals: []sandbox.Installer{platform.Core()}})
 	if err != nil {
 		t.Fatal(err)
 	}

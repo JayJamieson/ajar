@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
@@ -32,10 +33,12 @@ func writeDir(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// newSandbox builds a sandbox that is closed when the test ends. Call
-// leakcheck.Check before it, so the leak check runs after the close.
+// newSandbox builds a sandbox with platform.Core() installed ahead of
+// cfg.Globals, closed when the test ends. Call leakcheck.Check before it, so
+// the leak check runs after the close.
 func newSandbox(t *testing.T, cfg sandbox.Config) sandbox.Sandbox {
 	t.Helper()
+	cfg.Globals = append([]sandbox.Installer{platform.Core()}, cfg.Globals...)
 	sb, err := sandbox.New(cfg)
 	if err != nil {
 		t.Fatal(err)
