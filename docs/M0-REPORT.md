@@ -44,3 +44,7 @@ Found while building Part 2 (a contract proposal, not an Ekuma fact): `sandbox.I
 
 - **`Intl`:** it exists only when `ekuma/intl` is imported, which adds `github.com/ebitengine/purego` to the build on darwin and android. The design's platform list does not include `Intl`. Should it be an opt-in platform installer later, or left out of v1?
 - **Missed interval occurrences:** timers fire only while a `Load`, `Call` or `Run` is active. An interval that falls behind (an idle sandbox, or a fake clock advanced by more than one period) fires once and skips the occurrences it missed, as browsers do. It does not replay them. `Advance(30 * time.Second)` therefore fires a 10-second interval once. That is right for the real clock, but `ajar test`'s `advance(ms)` in M3 may want each occurrence fired in turn. M3 can get that by advancing in steps up to each due time, with no change to the sandbox. See `DECISIONS.md`.
+
+## Owner decisions after review
+
+All proposals and M0 behaviours were accepted. `ErrStalled` stays. `Installer` became `Install(h Host) error`, and console and timers moved to `platform.Console`, `platform.Timers` and `platform.Core`, so the sandbox installs nothing itself. `Intl` is opt-in through `platform/intl`. The accepted changes are written into `DESIGN.md` and marked in `DECISIONS.md`.
