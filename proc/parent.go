@@ -29,8 +29,9 @@ type child struct {
 	cmd  *exec.Cmd
 	tap  *stderrTap
 
-	send     chan frame    // frames to the writer goroutine, which owns the request pipe
-	stop     chan struct{} // closed to end the writer, which closes the request pipe so the child exits
+	send     chan frame    // frames to the writer goroutine
+	requests *os.File      // the request pipe, closed only by closeRequests
+	stop     chan struct{} // closed by closeRequests, to end the writer and requests waiting to send
 	stopOnce sync.Once
 
 	hello atomic.Bool    // the child called Main
@@ -93,15 +94,16 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 		return nil, err
 	}
 	c := &child{
-		opts:    opts,
-		tap:     newStderrTap(opts.Stderr),
-		send:    make(chan frame),
-		stop:    make(chan struct{}),
-		ready:   make(chan fromChild, 1),
-		replied: make(chan struct{}),
-		exited:  make(chan struct{}),
-		dead:    make(chan struct{}),
-		pending: map[uint64]*waiting{},
+		opts:     opts,
+		tap:      newStderrTap(opts.Stderr),
+		requests: reqW,
+		send:     make(chan frame),
+		stop:     make(chan struct{}),
+		ready:    make(chan fromChild, 1),
+		replied:  make(chan struct{}),
+		exited:   make(chan struct{}),
+		dead:     make(chan struct{}),
+		pending:  map[uint64]*waiting{},
 	}
 	c.cmd = exec.Command(opts.Path)
 	c.cmd.Args[0] = argv0
@@ -116,12 +118,12 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 	reqR.Close()
 	repW.Close()
 	if err != nil {
-		reqW.Close()
+		c.closeRequests()
 		repR.Close()
 		return nil, fmt.Errorf("proc: starting %s: %w", opts.Path, err)
 	}
-	go c.write(reqW)
-	go c.read(reqW, repR)
+	go c.write()
+	go c.read(repR)
 	go c.wait(repR)
 	// A program that never calls Main must not hold New or outlive the
 	// parent.
@@ -331,7 +333,7 @@ func (c *child) Close() error {
 		c.mu.Lock()
 		c.closed = true
 		c.mu.Unlock()
-		c.stopWriting()
+		c.closeRequests()
 		c.closeKill = time.AfterFunc(c.opts.Grace, func() { c.cmd.Process.Kill() })
 	})
 	<-c.dead
@@ -339,16 +341,23 @@ func (c *child) Close() error {
 	return nil
 }
 
-func (c *child) stopWriting() { c.stopOnce.Do(func() { close(c.stop) }) }
+// closeRequests ends the writer and closes the request pipe, which makes the
+// child exit. Closing the pipe also ends a write that is blocked because a
+// process the child started holds the pipe and never reads it.
+func (c *child) closeRequests() {
+	c.stopOnce.Do(func() {
+		close(c.stop)
+		c.requests.Close()
+	})
+}
 
 // write is the writer goroutine. A write error means the child is gone,
 // which the reader finds out.
-func (c *child) write(w *os.File) {
-	defer w.Close()
+func (c *child) write() {
 	for {
 		select {
 		case f := <-c.send:
-			f.writeTo(w)
+			f.writeTo(c.requests)
 		case <-c.stop:
 			return
 		}
@@ -358,7 +367,7 @@ func (c *child) write(w *os.File) {
 // read is the reader goroutine. It serves the child's frames until the
 // reply pipe ends, kills a child that breaks the protocol, waits for the
 // process to be reaped, and answers whatever is still pending.
-func (c *child) read(w, r *os.File) {
+func (c *child) read(r *os.File) {
 	defer close(c.dead)
 	if err := c.serveReplies(r); err != nil {
 		c.kill(0, &protocolError{err: err})
@@ -370,9 +379,6 @@ func (c *child) read(w, r *os.File) {
 	<-c.exited
 	t.Stop()
 	r.Close()
-	// A process the child started may hold the request pipe and never read
-	// it, so the writer can block on it until it is closed.
-	w.Close()
 	c.finish()
 }
 
@@ -483,7 +489,7 @@ func callerCause(ctx context.Context) error {
 // process. It returns the kept error.
 func (c *child) setPoison(p *poisoned) error {
 	if c.poison.CompareAndSwap(nil, p) {
-		c.stopWriting()
+		c.closeRequests()
 	}
 	return c.poison.Load()
 }
@@ -509,7 +515,7 @@ func (c *child) finish() {
 	pending := c.pending
 	c.pending = nil
 	c.mu.Unlock()
-	c.stopWriting()
+	c.closeRequests()
 	for _, w := range pending {
 		stopTimers(w)
 		w.reply <- answer{err: final}
