@@ -4,8 +4,8 @@
 // too much memory, or a VM that does not stop, takes down only its own
 // process and never the program or its other sandboxes.
 //
-// The child is the consumer's own program, started again from
-// os.Executable(): installers and host modules are Go code, so only the
+// The child is the consumer's own program, started again from its own
+// binary: installers and host modules are Go code, so only the
 // consumer's binary can rebuild them. Call Main first in main, or in
 // TestMain. In a child it builds the sandbox's Config with the consumer's
 // Builder from the parameters New sent, serves the parent until it is
@@ -103,8 +103,10 @@ type Options struct {
 	// Stderr receives the child's standard output and error. Nil discards
 	// them; the first fatal error line is kept for the errors either way.
 	Stderr io.Writer
-	// Path is the program to start. Empty means os.Executable(). It must
-	// call Main.
+	// Path is the program to start. It must call Main. Empty means this
+	// program's own binary: on Linux the one the process was started from,
+	// even if it has since been replaced on disk, and elsewhere
+	// os.Executable().
 	Path string
 }
 
@@ -162,12 +164,24 @@ func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
+	argv0 := opts.Path
 	if opts.Path == "" {
-		exe, err := os.Executable()
+		exe, err := self()
 		if err != nil {
 			return nil, fmt.Errorf("proc: finding the program to start: %w", err)
 		}
-		opts.Path = exe
+		opts.Path, argv0 = exe, os.Args[0]
 	}
-	return start(ctx, opts)
+	return start(ctx, opts, argv0)
+}
+
+// self returns the path that starts this program's own binary. On Linux it
+// is /proc/self/exe, which names the file the process was started from even
+// after a deploy has replaced or removed it, so every child runs the
+// parent's code. os.Executable() names whatever is at the path now.
+func self() (string, error) {
+	if runtime.GOOS == "linux" {
+		return "/proc/self/exe", nil
+	}
+	return os.Executable()
 }

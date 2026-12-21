@@ -68,8 +68,9 @@ type answer struct {
 
 var _ sandbox.Sandbox = (*child)(nil)
 
-// start starts the child and waits for its ready frame.
-func start(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
+// start starts the child, with argv0 as its os.Args[0], and waits for its
+// ready frame.
+func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, error) {
 	init, err := marshalFrame(toChild{
 		Op:          opInit,
 		Params:      opts.Params,
@@ -102,6 +103,7 @@ func start(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 		pending: map[uint64]*waiting{},
 	}
 	c.cmd = exec.Command(opts.Path)
+	c.cmd.Args[0] = argv0
 	c.cmd.Env = append(os.Environ(), childEnv+"=1")
 	c.cmd.ExtraFiles = []*os.File{reqR, repW} // fds 3 and 4
 	c.cmd.Stderr = c.tap
