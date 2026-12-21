@@ -137,6 +137,7 @@ func New(cfg Config) (Sandbox, error) {
 		exited:      make(chan struct{}),
 		completions: make(chan completion),
 		modules:     map[string]*ekuma.Module{},
+		hostModules: map[string]*ekuma.Module{},
 		timerByID:   map[int]*timer{},
 	}
 	s.life, s.endLife = context.WithCancelCause(context.Background())
@@ -184,8 +185,9 @@ type sandbox struct {
 	vm          *ekuma.VM
 	jsonParse   ekuma.Value
 	jsonStr     ekuma.Value
-	modules     map[string]*ekuma.Module
-	entry       ekuma.Value // namespace of the loaded entry module
+	modules     map[string]*ekuma.Module // source modules by path
+	hostModules map[string]*ekuma.Module // host modules by bare specifier
+	entry       ekuma.Value              // namespace of the loaded entry module
 	loaded      bool
 	timers      timerHeap
 	timerByID   map[int]*timer

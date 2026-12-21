@@ -46,6 +46,11 @@ type Host interface {
 	SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int
 	// ClearTimer cancels a timer. An unknown or finished id is ignored.
 	ClearTimer(id int)
+	// DefineModule makes m, a module of VM(), importable under the bare
+	// specifier name, such as "app:geo". Defining a name twice is an error.
+	DefineModule(name string, m *ekuma.Module) error
+	// Module returns the module defined under name, or nil.
+	Module(name string) *ekuma.Module
 	// Go runs work on a new goroutine and returns a promise that the owner
 	// goroutine settles with work's result: fulfilled with the value (converted
 	// as by ekuma.VM.ValueOf) or rejected with the error. work's context ends
@@ -66,6 +71,8 @@ func (h host) ClearTimer(id int)  { h.s.clearTimer(id) }
 func (h host) SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int {
 	return h.s.addTimer(fn, delay, repeat)
 }
+func (h host) DefineModule(name string, m *ekuma.Module) error { return h.s.defineModule(name, m) }
+func (h host) Module(name string) *ekuma.Module                { return h.s.hostModules[name] }
 func (h host) Go(work func(ctx context.Context) (any, error)) ekuma.Value {
 	return h.s.goAsync(work)
 }

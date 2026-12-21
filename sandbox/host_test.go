@@ -5,6 +5,7 @@ package sandbox_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,5 +77,45 @@ func TestHostGo(t *testing.T) {
 	sb.Close()
 	if err := <-errc; !errors.Is(err, sandbox.ErrClosed) {
 		t.Fatalf("forever(): err = %v, want ErrClosed", err)
+	}
+}
+
+func TestDefineModule(t *testing.T) {
+	leakcheck.Check(t)
+	define := func(name string) sandbox.Installer {
+		return sandbox.InstallerFunc(func(h sandbox.Host) error {
+			vm := h.VM()
+			return h.DefineModule(name, vm.NewSyntheticModule(name, map[string]ekuma.Value{"name": vm.ValueOf(name)}))
+		})
+	}
+	dir := writeDir(t, map[string]string{"main.js": `
+		import { name } from "app:one";
+		export async function names() { return [name, (await import("app:two")).name]; }
+		export async function missing() { try { await import("app:none"); } catch (e) { return e.message; } }
+	`})
+	lookup := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		if h.Module("app:one") == nil || h.Module("app:nope") != nil {
+			return errors.New("Module lookup is wrong")
+		}
+		return nil
+	})
+	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{define("app:one"), define("app:two"), lookup}})
+	mustLoad(t, sb, "main.js")
+	if got := call(t, sb, "names"); got != `["app:one","app:two"]` {
+		t.Fatalf("names() = %s", got)
+	}
+	if got := call(t, sb, "missing"); !strings.Contains(got, `no host module`) {
+		t.Fatalf("missing() = %s", got)
+	}
+
+	for _, bad := range [][]sandbox.Installer{
+		{define("app:one"), define("app:one")},
+		{define("./rel.js")},
+		{define("")},
+	} {
+		if sb, err := sandbox.New(sandbox.Config{Globals: bad}); err == nil {
+			sb.Close()
+			t.Errorf("New accepted %d installers defining a clashing or invalid name", len(bad))
+		}
 	}
 }

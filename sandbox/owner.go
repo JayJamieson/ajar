@@ -83,6 +83,7 @@ func (s *sandbox) release() {
 	s.vm = nil
 	s.jsonParse, s.jsonStr, s.entry = ekuma.Value{}, ekuma.Value{}, ekuma.Value{}
 	clear(s.modules)
+	clear(s.hostModules)
 	s.timers = nil
 	clear(s.timerByID)
 	s.awaiting, s.rejections = nil, nil

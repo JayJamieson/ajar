@@ -94,15 +94,11 @@ func (s *sandbox) module(ctx context.Context, name string) (*ekuma.Module, error
 	return m, nil
 }
 
-// resolve maps an import specifier to a source path. Relative specifiers
-// resolve against the importing module. Bare specifiers name host modules,
-// which M0 has none of.
+// resolve maps a relative or absolute import specifier to a source path.
+// Relative specifiers resolve against the importing module.
 func resolve(referrer, spec string) (string, error) {
-	if !strings.HasPrefix(spec, "./") && !strings.HasPrefix(spec, "../") {
-		if strings.HasPrefix(spec, "/") {
-			return "", fmt.Errorf("sandbox: absolute import %q is not allowed", spec)
-		}
-		return "", fmt.Errorf("sandbox: no host module %q", spec)
+	if strings.HasPrefix(spec, "/") {
+		return "", fmt.Errorf("sandbox: absolute import %q is not allowed", spec)
 	}
 	name := path.Join(path.Dir(referrer), spec)
 	if !fs.ValidPath(name) {
@@ -111,8 +107,35 @@ func resolve(referrer, spec string) (string, error) {
 	return name, nil
 }
 
-// loadImport is the VM's module loader.
+// isBare reports whether spec is a bare specifier: one that names a host
+// module rather than a path.
+func isBare(spec string) bool {
+	return !strings.HasPrefix(spec, "./") && !strings.HasPrefix(spec, "../") && !strings.HasPrefix(spec, "/")
+}
+
+// defineModule makes m importable under the bare specifier name.
+func (s *sandbox) defineModule(name string, m *ekuma.Module) error {
+	switch {
+	case name == "" || !isBare(name):
+		return fmt.Errorf("sandbox: host module name %q must be a bare specifier", name)
+	case m == nil:
+		return fmt.Errorf("sandbox: host module %q is nil", name)
+	case s.hostModules[name] != nil:
+		return fmt.Errorf("sandbox: host module %q is already defined", name)
+	}
+	s.hostModules[name] = m
+	return nil
+}
+
+// loadImport is the VM's module loader. Bare specifiers name host modules;
+// the rest are paths in the source.
 func (s *sandbox) loadImport(ctx context.Context, req ekuma.ModuleRequest) (*ekuma.Module, error) {
+	if isBare(req.Specifier) {
+		if m := s.hostModules[req.Specifier]; m != nil {
+			return m, nil
+		}
+		return nil, fmt.Errorf("sandbox: no host module %q", req.Specifier)
+	}
 	name, err := resolve(req.ReferrerName, req.Specifier)
 	if err != nil {
 		return nil, err
