@@ -69,6 +69,7 @@ func Main(opts ...Option) {
 const usage = `usage: ajar [-C dir] <command> [arguments]
 
 Commands:
+  init                         create a project: ajar.json, main.js, a test and the types
   run [-export fn] [entry] [-- args...]
                                load the entry module, call its main (or fn) with
                                args, and run until nothing is pending
@@ -77,7 +78,7 @@ Commands:
   types [-o dir]               write .d.ts files for the globals and modules (default dir: types)
   test                         run the test files with a fake clock
 
--C dir reads ajar.json from dir instead of the working directory.
+-C dir works in dir instead of the working directory. init creates dir if it is missing.
 `
 
 // Run runs one command line, writing to stdout and stderr, and returns the
@@ -107,6 +108,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 	c := &command{ctx: ctx, cfg: cfg, opts: &o, stdout: stdout, stderr: stderr}
 	cmd, rest := fl.Arg(0), fl.Args()[1:]
 	switch cmd {
+	case "init":
+		return c.init(rest)
 	case "run":
 		return c.run(rest)
 	case "call":
