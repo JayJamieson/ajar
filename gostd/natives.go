@@ -667,13 +667,14 @@ func (st *state) ctxWithTimeout(_ context.Context, args []ekuma.Value) (any, err
 	if err != nil {
 		return nil, err
 	}
+	d := millis(arg(args, 2).Float())
 	child := NewContext(v.c)
 	ch, err := st.allocate(arg(args, 1), &contextView{c: child, local: true}, nil)
 	if err != nil {
 		child.Cancel()
 		return nil, err
 	}
-	t := st.clock.NewTimer(millis(arg(args, 2).Float()))
+	t := st.clock.NewTimer(d)
 	st.ops.Add(1)
 	ch.ops.Add(1)
 	go func() {

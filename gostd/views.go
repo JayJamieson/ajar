@@ -439,7 +439,7 @@ type waitGroupView struct {
 
 func (v *waitGroupView) release() {
 	if v.added > 0 {
-		v.wg.add(-v.added)
+		v.wg.forgive(v.added)
 	}
 	v.added = 0
 }

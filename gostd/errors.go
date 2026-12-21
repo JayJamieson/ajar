@@ -108,21 +108,37 @@ type native func(ctx context.Context, args []ekuma.Value) (any, error)
 // wrap adapts a native to ekuma.Func, throwing its error into JavaScript as
 // the class describe picks.
 func (st *state) wrap(f native) ekuma.Func {
-	return func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
-		v, err := f(ctx, args)
+	return func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (v any, err error) {
+		defer func() {
+			// A value of the wrong type, which a script can cause by replacing
+			// built-ins the shim uses, is a TypeError, not a poisoned sandbox.
+			if p := recover(); p != nil {
+				ve, ok := p.(*ekuma.ValueError)
+				if !ok {
+					panic(p)
+				}
+				v, err = nil, st.throw(ctx, typeError("gostd: an argument has the wrong type: %v", ve))
+			}
+		}()
+		v, err = f(ctx, args)
 		if err == nil {
 			return v, nil
 		}
-		if _, ok := errors.AsType[*ekuma.ScriptError](err); ok {
-			return nil, err
-		}
-		name, msg, code := describe(err)
-		e, ferr := st.fail.Invoke(ctx, name, msg, code)
-		if ferr != nil {
-			return nil, ferr
-		}
-		return nil, &ekuma.ScriptError{Value: e}
+		return nil, st.throw(ctx, err)
 	}
+}
+
+// throw turns err into the JavaScript error describe picks.
+func (st *state) throw(ctx context.Context, err error) error {
+	if _, ok := errors.AsType[*ekuma.ScriptError](err); ok {
+		return err
+	}
+	name, msg, code := describe(err)
+	e, ferr := st.fail.Invoke(ctx, name, msg, code)
+	if ferr != nil {
+		return ferr
+	}
+	return &ekuma.ScriptError{Value: e}
 }
 
 // arg returns args[i], or undefined if the shim passed fewer.

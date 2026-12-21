@@ -365,16 +365,18 @@ func (st *state) wait(hs []*handle, uctx *Context, block func(ctx context.Contex
 		for _, h := range hs {
 			defer h.ops.Done()
 		}
-		ctx, cancel := opContext(hs, uctx)
+		ctx, cancel := opContext(st.root, hs, uctx)
 		defer cancel()
 		return block(ctx), nil
 	})
 }
 
-// opContext ends when any handle in hs ends, with that handle's cause, or
-// when uctx is cancelled, with errContextDone.
-func opContext(hs []*handle, uctx *Context) (context.Context, func()) {
-	ctx, cancel := context.WithCancelCause(context.Background())
+// opContext ends when base (the sandbox's root) ends, when any handle in hs
+// ends, with that handle's cause, or when uctx is cancelled, with
+// errContextDone. Deriving it from base ends an operation that involves no
+// handle, such as a select on { after } alone, with the sandbox.
+func opContext(base context.Context, hs []*handle, uctx *Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(base)
 	stops := make([]func() bool, 0, len(hs)+1)
 	for _, h := range hs {
 		stops = append(stops, context.AfterFunc(h.ctx, func() { cancel(context.Cause(h.ctx)) }))

@@ -7,7 +7,7 @@
 (N, HostError, encode) => {
 	"use strict";
 	const { parse } = JSON;
-	const { isSafeInteger, isFinite } = Number;
+	const NumberC = Number, { isSafeInteger, isFinite } = Number, isArray = Array.isArray;
 	const ArrayBufferC = ArrayBuffer, isView = ArrayBuffer.isView, ProxyC = Proxy;
 	const MapC = Map, WeakMapC = WeakMap;
 	const { get: reflectGet, has: reflectHas } = Reflect;
@@ -76,7 +76,7 @@
 		return n;
 	};
 	const delay = (ms) => {
-		const n = Number(ms);
+		const n = NumberC(ms);
 		return n > 0 ? n : 0; // NaN and negative delays are zero, as for setTimeout
 	};
 	const ctxOf = (opts) => {
@@ -167,8 +167,16 @@
 		async wait(opts) { settle(await N.wgWait(this, ctxOf(opts))); }
 	}
 
-	const errorName = (e) => (e instanceof Error ? e.name : "Error");
-	const errorMessage = (e) => (e instanceof Error ? e.message : String(e));
+	// describeError reads a thrown value's name and message, which can run
+	// script code that throws again; the Once must finish either way.
+	const describeError = (e) => {
+		try {
+			if (e instanceof Error) return [String(e.name), String(e.message)];
+			return ["Error", String(e)];
+		} catch {
+			return ["Error", "the function threw a value that cannot be described"];
+		}
+	};
 
 	class Once extends Handle {
 		async do(fn) {
@@ -179,7 +187,8 @@
 			try {
 				json = encode(await fn());
 			} catch (e) {
-				N.onceFail(this, errorName(e), errorMessage(e));
+				const [name, message] = describeError(e);
+				N.onceFail(this, name, message);
 				throw e;
 			}
 			N.onceFinish(this, json);
@@ -207,13 +216,13 @@
 	}
 
 	const select = async (cases, opts) => {
-		if (!Array.isArray(cases) || cases.length === 0) throw new TypeError("select needs a non-empty array of cases");
+		if (!isArray(cases) || cases.length === 0) throw new TypeError("select needs a non-empty array of cases");
 		const list = [];
 		for (const c of cases) {
 			if (c === null || typeof c !== "object") throw new TypeError("a select case must be an object");
-			if ("recv" in c) list.push([0, c.recv, "", 0]);
-			else if ("send" in c) list.push([1, c.send, value(c.send, c.value), 0]);
-			else if ("after" in c) list.push([2, undefined, "", delay(c.after)]);
+			if ("recv" in c) list[list.length] = [0, c.recv, "", 0];
+			else if ("send" in c) list[list.length] = [1, c.send, value(c.send, c.value), 0];
+			else if ("after" in c) list[list.length] = [2, undefined, "", delay(c.after)];
 			else throw new TypeError("a select case needs recv, send or after");
 		}
 		return settle(await N.select(list, ctxOf(opts)));

@@ -35,6 +35,28 @@ func (st *state) nSelect(ctx context.Context, args []ekuma.Value) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Read every field first: reading can run script code, such as an
+	// index getter, which must not run between a charge and its use.
+	type raw struct {
+		op       int
+		ch, data ekuma.Value
+		ms       float64
+	}
+	var raws []raw
+	for i := range n.Int() {
+		item, err := list.Index(ctx, i)
+		if err != nil {
+			return nil, err
+		}
+		var f [4]ekuma.Value
+		for j := range f {
+			if f[j], err = item.Index(ctx, j); err != nil {
+				return nil, err
+			}
+		}
+		raws = append(raws, raw{op: f[0].Int(), ch: f[1], data: f[2], ms: f[3].Float()})
+	}
+
 	var cases []selectCase
 	var hs []*handle
 	refund := func() {
@@ -44,33 +66,21 @@ func (st *state) nSelect(ctx context.Context, args []ekuma.Value) (any, error) {
 			}
 		}
 	}
-	for i := range n.Int() {
-		item, err := list.Index(ctx, i)
-		if err != nil {
-			refund()
-			return nil, err
-		}
-		field := func(j int) ekuma.Value {
-			v, err := item.Index(ctx, j)
-			if err != nil {
-				return undefined
-			}
-			return v
-		}
-		c := selectCase{op: field(0).Int()}
+	for _, r := range raws {
+		c := selectCase{op: r.op}
 		if c.op == 2 {
-			c.d = millis(field(3).Float())
+			c.d = millis(r.ms)
 			cases = append(cases, c)
 			continue
 		}
-		h, ch, err := viewOf[jsChan](st, field(1), "channel")
+		h, ch, err := viewOf[jsChan](st, r.ch, "channel")
 		if err != nil {
 			refund()
 			return nil, err
 		}
 		c.ch = ch
 		if c.op == 1 {
-			if c.val, c.size, err = ch.in(field(2).String()); err != nil {
+			if c.val, c.size, err = ch.in(r.data.String()); err != nil {
 				refund()
 				return nil, err
 			}

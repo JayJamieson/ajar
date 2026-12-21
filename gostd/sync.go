@@ -228,9 +228,10 @@ func (s *Semaphore) Size() int { return int(s.s.size) }
 // but Wait can be cancelled. It is safe to share between goroutines and
 // sandboxes. Call NewWaitGroup.
 type WaitGroup struct {
-	mu   sync.Mutex
-	n    int
-	zero chan struct{} // closed while n is zero
+	mu       sync.Mutex
+	n        int
+	forgiven int           // Done calls to absorb, for adds an ended sandbox released
+	zero     chan struct{} // closed while n is zero
 }
 
 // NewWaitGroup returns a WaitGroup with a zero counter.
@@ -257,6 +258,26 @@ func (wg *WaitGroup) add(delta int) error {
 	wg.mu.Lock()
 	defer wg.mu.Unlock()
 	n := wg.n + delta
+	if n < 0 && wg.forgiven >= -n {
+		wg.forgiven -= -n
+		n = 0
+	}
+	return wg.set(n)
+}
+
+// forgive takes up to k off the counter for a sandbox that ended with k adds
+// unmatched, and lets that many later Done calls, from whoever the work was
+// handed to, pass without driving the counter negative.
+func (wg *WaitGroup) forgive(k int) {
+	wg.mu.Lock()
+	defer wg.mu.Unlock()
+	sub := min(k, wg.n)
+	wg.forgiven += sub
+	wg.set(wg.n - sub)
+}
+
+// set moves the counter to n. wg.mu is held.
+func (wg *WaitGroup) set(n int) error {
 	switch {
 	case n < 0:
 		return errNegativeCounter
@@ -308,8 +329,7 @@ func NewOnce() *Once { return &Once{done: make(chan struct{})} }
 // ctx's cause; a function already running keeps running.
 func (o *Once) Do(ctx context.Context, f func() (json.RawMessage, error)) (json.RawMessage, error) {
 	if o.start() {
-		v, err := f()
-		o.finish(v, err)
+		o.run(f)
 	}
 	select {
 	case <-o.done:
@@ -317,6 +337,26 @@ func (o *Once) Do(ctx context.Context, f func() (json.RawMessage, error)) (json.
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	}
+}
+
+// run calls f and finishes o with its result. If f panics, o finishes with
+// an error naming the panic, so other callers do not wait forever, and the
+// panic continues.
+func (o *Once) run(f func() (json.RawMessage, error)) {
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		p := recover()
+		o.finish(nil, fmt.Errorf("gostd: the Once function panicked: %v", p))
+		if p != nil {
+			panic(p)
+		}
+	}()
+	v, err := f()
+	finished = true
+	o.finish(v, err)
 }
 
 // start reports whether the caller is the first and must call finish.
@@ -330,6 +370,9 @@ func (o *Once) start() bool {
 
 // finish sets the result. Only the caller that start chose may call it.
 func (o *Once) finish(v json.RawMessage, err error) {
+	if v == nil && err == nil {
+		v = json.RawMessage("null")
+	}
 	o.result, o.err = v, err
 	close(o.done)
 }
