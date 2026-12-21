@@ -1,0 +1,7864 @@
+[
+  {
+    "suite": "urltestdata",
+    "input": "http://a.b.c.xn--pokxncvks",
+    "expected": {
+      "result": "http://a.b.c.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "origin",
+    "input": "http://a.b.c.xn--pokxncvks",
+    "expected": {
+      "result": "http://a.b.c.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "urltestdata",
+    "input": "http://10.0.0.xn--pokxncvks",
+    "expected": {
+      "result": "http://10.0.0.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "origin",
+    "input": "http://10.0.0.xn--pokxncvks",
+    "expected": {
+      "result": "http://10.0.0.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "urltestdata",
+    "input": "http://a.b.c.XN--pokxncvks",
+    "expected": {
+      "result": "http://a.b.c.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "origin",
+    "input": "http://a.b.c.XN--pokxncvks",
+    "expected": {
+      "result": "http://a.b.c.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "urltestdata",
+    "input": "http://a.b.c.Xn--pokxncvks",
+    "expected": {
+      "result": "http://a.b.c.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "origin",
+    "input": "http://a.b.c.Xn--pokxncvks",
+    "expected": {
+      "result": "http://a.b.c.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "urltestdata",
+    "input": "http://10.0.0.XN--pokxncvks",
+    "expected": {
+      "result": "http://10.0.0.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "origin",
+    "input": "http://10.0.0.XN--pokxncvks",
+    "expected": {
+      "result": "http://10.0.0.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "urltestdata",
+    "input": "http://10.0.0.xN--pokxncvks",
+    "expected": {
+      "result": "http://10.0.0.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "origin",
+    "input": "http://10.0.0.xN--pokxncvks",
+    "expected": {
+      "result": "http://10.0.0.xn--pokxncvks/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "urltestdata",
+    "input": "file://xn--/p",
+    "expected": {
+      "result": "file://xn--/p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "urltestdata",
+    "input": "https://xn--/",
+    "expected": {
+      "result": "https://xn--/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "origin",
+    "input": "https://xn--/",
+    "expected": {
+      "result": "https://xn--/"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "setters",
+    "input": "https://example.com/",
+    "setter": "host",
+    "value": "xn--",
+    "expected": {
+      "host": "xn--",
+      "hostname": "xn--",
+      "href": "https://xn--/"
+    },
+    "actual": {
+      "host": "example.com",
+      "hostname": "example.com",
+      "href": "https://example.com/"
+    }
+  },
+  {
+    "suite": "setters",
+    "input": "https://example.com/",
+    "setter": "hostname",
+    "value": "xn--",
+    "expected": {
+      "host": "xn--",
+      "hostname": "xn--",
+      "href": "https://xn--/"
+    },
+    "actual": {
+      "host": "example.com",
+      "hostname": "example.com",
+      "href": "https://example.com/"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ab-j1t",
+    "expected": {
+      "result": "xn--ab-j1t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ab-m1t",
+    "expected": {
+      "result": "xn--ab-m1t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u-ccb",
+    "expected": {
+      "result": "xn--u-ccb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--acom-0w1b",
+    "expected": {
+      "result": "xn--acom-0w1b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--a-ecp.ru",
+    "expected": {
+      "result": "xn--a-ecp.ru"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0.pt",
+    "expected": {
+      "result": "xn--0.pt"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--a.pt",
+    "expected": {
+      "result": "xn--a.pt"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xn--a--gua.pt",
+    "expected": {
+      "result": "xn--xn--a--gua.pt"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--assbcssssssssdssssssssssssssssessssssssssssssssssssxssssssssssssssssssssysssssssssssssssssz-pxq1419aa69989dba9gc",
+    "expected": {
+      "result": "1.xn--assbcssssssssdssssssssssssssssessssssssssssssssssssxssssssssssssssssssssysssssssssssssssssz-pxq1419aa69989dba9gc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--abcdexyz-qyacaaabaaaaaaabaaaaaaaaabaaaaaaaaabaaaaaaaa010ze2isb1140zba8cc",
+    "expected": {
+      "result": "1.xn--abcdexyz-qyacaaabaaaaaaabaaaaaaaaabaaaaaaaaabaaaaaaaa010ze2isb1140zba8cc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xn--bss-7z6ccid",
+    "expected": {
+      "result": "xn--xn--bss-7z6ccid"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xn--b-pqa5796ccahd",
+    "expected": {
+      "result": "xn--xn--b-pqa5796ccahd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xn---epa",
+    "expected": {
+      "result": "xn--xn---epa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "a.b.xn--c-bcb.d",
+    "expected": {
+      "result": "a.b.xn--c-bcb.d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--dmc225h",
+    "expected": {
+      "result": "xn--dmc225h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug",
+    "expected": {
+      "result": "xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--dmc025h",
+    "expected": {
+      "result": "xn--dmc025h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug",
+    "expected": {
+      "result": "xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--cmba004q",
+    "expected": {
+      "result": "xn--cmba004q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--",
+    "expected": {
+      "result": "xn--"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn---",
+    "expected": {
+      "result": "xn---"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ASCII-",
+    "expected": {
+      "result": "xn--ascii-"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--unicode-.org",
+    "expected": {
+      "result": "xn--unicode-.org"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "14.xn--7hb713l3v90n.-",
+    "expected": {
+      "result": "14.xn--7hb713l3v90n.-"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7hb713lfwbi1311b.-",
+    "expected": {
+      "result": "xn--7hb713lfwbi1311b.-"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--jbf929a90b0b.xn----p9j493ivi4l",
+    "expected": {
+      "result": "xn--jbf929a90b0b.xn----p9j493ivi4l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--jbf911clb.xn----6zg521d196p",
+    "expected": {
+      "result": "xn--jbf911clb.xn----6zg521d196p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--jbf929a90b0b.xn----6zg521d196p",
+    "expected": {
+      "result": "xn--jbf929a90b0b.xn----6zg521d196p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gw68a.xn--ifb57ev2psc6027m",
+    "expected": {
+      "result": "xn--gw68a.xn--ifb57ev2psc6027m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nsa95820a.xn--wz1d",
+    "expected": {
+      "result": "xn--nsa95820a.xn--wz1d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bn95b.xn--9kj2034e",
+    "expected": {
+      "result": "xn--bn95b.xn--9kj2034e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug15083f.xn--9kj2034e",
+    "expected": {
+      "result": "xn--0ug15083f.xn--9kj2034e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bn95b.xn--qnd6272k",
+    "expected": {
+      "result": "xn--bn95b.xn--qnd6272k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug15083f.xn--qnd6272k",
+    "expected": {
+      "result": "xn--0ug15083f.xn--qnd6272k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gl0as212a.xn--8-o89h",
+    "expected": {
+      "result": "xn--gl0as212a.xn--8-o89h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug6928ac48e.xn--8-o89h",
+    "expected": {
+      "result": "xn--1ug6928ac48e.xn--8-o89h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--ph4h",
+    "expected": {
+      "result": ".xn--ph4h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-59d.xn--1ug",
+    "expected": {
+      "result": "xn--ss-59d.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca012a.xn--1ug",
+    "expected": {
+      "result": "xn--zca012a.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-bs31m..xn--tv36e",
+    "expected": {
+      "result": "xn--1-bs31m..xn--tv36e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-rgn37671n..xn--tv36e",
+    "expected": {
+      "result": "xn--1-rgn37671n..xn--tv36e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tshz2001k.xn--tv36e",
+    "expected": {
+      "result": "xn--tshz2001k.xn--tv36e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug88o47900b.xn--tv36e",
+    "expected": {
+      "result": "xn--0ug88o47900b.xn--tv36e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-3xd2839nncy1m.xn--bb79d",
+    "expected": {
+      "result": "xn--ss-3xd2839nncy1m.xn--bb79d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca92z0t7n5w96j.xn--bb79d",
+    "expected": {
+      "result": "xn--zca92z0t7n5w96j.xn--bb79d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4pb2977v.xn--z0nt555ukbnv",
+    "expected": {
+      "result": "xn--4pb2977v.xn--z0nt555ukbnv"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4pb607jjt73a.xn--1ug236ke314donv1a",
+    "expected": {
+      "result": "xn--4pb607jjt73a.xn--1ug236ke314donv1a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n3b445e53p.",
+    "expected": {
+      "result": "xn--n3b445e53p."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n3b742bkqf4ty.",
+    "expected": {
+      "result": "xn--n3b742bkqf4ty."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n3b468aoqa89r.",
+    "expected": {
+      "result": "xn--n3b468aoqa89r."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n3b445e53po6d.",
+    "expected": {
+      "result": "xn--n3b445e53po6d."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n3b468azngju2a.",
+    "expected": {
+      "result": "xn--n3b468azngju2a."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pei.xn--0fb32q3w7q2g4d",
+    "expected": {
+      "result": "xn--pei.xn--0fb32q3w7q2g4d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ugy10a.xn--0fb32q3w7q2g4d",
+    "expected": {
+      "result": "xn--1ugy10a.xn--0fb32q3w7q2g4d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nua.xn--bc6k",
+    "expected": {
+      "result": "xn--nua.xn--bc6k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ok3d.",
+    "expected": {
+      "result": "xn--ok3d."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ok3d.xn--psd",
+    "expected": {
+      "result": "xn--ok3d.xn--psd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--uy1a.xn--jk3d",
+    "expected": {
+      "result": "xn--uy1a.xn--jk3d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8g1d12120a.xn--5l6h",
+    "expected": {
+      "result": "xn--8g1d12120a.xn--5l6h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2-5z4eu89y.xn--97l02706d",
+    "expected": {
+      "result": "xn--2-5z4eu89y.xn--97l02706d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa192qmp03d.",
+    "expected": {
+      "result": "xn--4xa192qmp03d."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa392qmp03d.",
+    "expected": {
+      "result": "xn--3xa392qmp03d."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa192qmp03d.xn--psd",
+    "expected": {
+      "result": "xn--4xa192qmp03d.xn--psd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa392qmp03d.xn--psd",
+    "expected": {
+      "result": "xn--3xa392qmp03d.xn--psd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa192qmp03d.xn--cl7c",
+    "expected": {
+      "result": "xn--4xa192qmp03d.xn--cl7c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa392qmp03d.xn--cl7c",
+    "expected": {
+      "result": "xn--3xa392qmp03d.xn--cl7c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b726ey18m.xn--ldb8734fg0qcyzzg",
+    "expected": {
+      "result": "xn--b726ey18m.xn--ldb8734fg0qcyzzg"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug66101lt8me.xn--ldb8734fg0qcyzzg",
+    "expected": {
+      "result": "xn--1ug66101lt8me.xn--ldb8734fg0qcyzzg"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--4xa68573c7n64d.xn--f29c",
+    "expected": {
+      "result": ".xn--4xa68573c7n64d.xn--f29c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--3xa88573c7n64d.xn--f29c",
+    "expected": {
+      "result": ".xn--3xa88573c7n64d.xn--f29c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "2.xn--1chz4101l.xn--45iz7d6b",
+    "expected": {
+      "result": "2.xn--1chz4101l.xn--45iz7d6b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ch07f91401d.xn--45iz7d6b",
+    "expected": {
+      "result": "xn--1ch07f91401d.xn--45iz7d6b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "2.xn--1chz4101l.xn--gnd9b297j",
+    "expected": {
+      "result": "2.xn--1chz4101l.xn--gnd9b297j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ch07f91401d.xn--gnd9b297j",
+    "expected": {
+      "result": "xn--1ch07f91401d.xn--gnd9b297j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----hg4ei0361g.xn--8,-k362evu488a",
+    "expected": {
+      "result": "xn----hg4ei0361g.xn--8,-k362evu488a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----hg4ei0361g.xn--207ht163h7m94c",
+    "expected": {
+      "result": "xn----hg4ei0361g.xn--207ht163h7m94c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--yua",
+    "expected": {
+      "result": ".xn--yua"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--yua",
+    "expected": {
+      "result": "xn--0ug.xn--yua"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--de6h.xn--mnd799a",
+    "expected": {
+      "result": "xn--de6h.xn--mnd799a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0fd40533g.xn--1-tws",
+    "expected": {
+      "result": "xn--0fd40533g.xn--1-tws"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0fd40533g.xn--1-q1g",
+    "expected": {
+      "result": "xn--0fd40533g.xn--1-q1g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8-zmb14974n.xn--su6h",
+    "expected": {
+      "result": "xn--8-zmb14974n.xn--su6h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8-xmb44974n.xn--su6h",
+    "expected": {
+      "result": "xn--8-xmb44974n.xn--su6h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug3307c.xn----d87b",
+    "expected": {
+      "result": "xn--0ug3307c.xn----d87b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lwwp69lqs7m.xn--b7b",
+    "expected": {
+      "result": "xn--lwwp69lqs7m.xn--b7b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lwwp69lqs7m.xn--b7b605i",
+    "expected": {
+      "result": "xn--lwwp69lqs7m.xn--b7b605i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1uf.xn----nmlz65aub",
+    "expected": {
+      "result": "xn--1uf.xn----nmlz65aub"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1zf224e.xn--73g3065g",
+    "expected": {
+      "result": "xn--1zf224e.xn--73g3065g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pnd26a55x.xn--73g3065g",
+    "expected": {
+      "result": "xn--pnd26a55x.xn--73g3065g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--osd925cvyn.xn--73g3065g",
+    "expected": {
+      "result": "xn--osd925cvyn.xn--73g3065g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pnd26a55x.xn--f3g7465g",
+    "expected": {
+      "result": "xn--pnd26a55x.xn--f3g7465g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdh892bbz0d5438s..",
+    "expected": {
+      "result": "xn--gdh892bbz0d5438s.."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdh892bbz0d5438s.xn--y86c",
+    "expected": {
+      "result": "xn--gdh892bbz0d5438s.xn--y86c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hnd212gz32d54x5r..",
+    "expected": {
+      "result": "xn--hnd212gz32d54x5r.."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hnd212gz32d54x5r.xn--y86c",
+    "expected": {
+      "result": "xn--hnd212gz32d54x5r.xn--y86c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----1fa1788k.xn--0ug",
+    "expected": {
+      "result": "xn----1fa1788k.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ct2b0738h.xn--772h.",
+    "expected": {
+      "result": "xn--ct2b0738h.xn--772h."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugb3358ili2v.xn--772h.",
+    "expected": {
+      "result": "xn--0ugb3358ili2v.xn--772h."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ct2b0738h.xn--y86cl899a",
+    "expected": {
+      "result": "xn--ct2b0738h.xn--y86cl899a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugb3358ili2v.xn--y86cl899a",
+    "expected": {
+      "result": "xn--0ugb3358ili2v.xn--y86cl899a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "3,.xn--1-43l.ss",
+    "expected": {
+      "result": "3,.xn--1-43l.ss"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "3,.xn--1-43l.xn--zca",
+    "expected": {
+      "result": "3,.xn--1-43l.xn--zca"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "3,.xn--ss-k1r094b",
+    "expected": {
+      "result": "3,.xn--ss-k1r094b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "3,.xn--zca344lmif",
+    "expected": {
+      "result": "3,.xn--zca344lmif"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--x07h.xn--ss-k1r094b",
+    "expected": {
+      "result": "xn--x07h.xn--ss-k1r094b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--x07h.xn--zca344lmif",
+    "expected": {
+      "result": "xn--x07h.xn--zca344lmif"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n3b956a9zm.xn--1ch912d",
+    "expected": {
+      "result": "xn--n3b956a9zm.xn--1ch912d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n3b956a9zm.xn--1ug63gz5w",
+    "expected": {
+      "result": "xn--n3b956a9zm.xn--1ug63gz5w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1zf.xn----483d46987byr50b",
+    "expected": {
+      "result": "xn--1zf.xn----483d46987byr50b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ob.xn--4xa380e",
+    "expected": {
+      "result": "xn--9ob.xn--4xa380e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ob.xn--4xa380ebol",
+    "expected": {
+      "result": "xn--9ob.xn--4xa380ebol"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ob.xn--3xa580ebol",
+    "expected": {
+      "result": "xn--9ob.xn--3xa580ebol"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ob.xn--4xa574u",
+    "expected": {
+      "result": "xn--9ob.xn--4xa574u"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ob.xn--4xa795lq2l",
+    "expected": {
+      "result": "xn--9ob.xn--4xa795lq2l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ob.xn--3xa995lq2l",
+    "expected": {
+      "result": "xn--9ob.xn--3xa995lq2l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--57e237h.xn--5sa98523p",
+    "expected": {
+      "result": "xn--57e237h.xn--5sa98523p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--57e237h.xn--5sa649la993427a",
+    "expected": {
+      "result": "xn--57e237h.xn--5sa649la993427a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bnd320b.xn--5sa98523p",
+    "expected": {
+      "result": "xn--bnd320b.xn--5sa98523p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bnd320b.xn--5sa649la993427a",
+    "expected": {
+      "result": "xn--bnd320b.xn--5sa649la993427a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mi4h.xn--1uf6843smg20c",
+    "expected": {
+      "result": "xn--mi4h.xn--1uf6843smg20c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-7dp66033t.xn--p5d",
+    "expected": {
+      "result": "xn--ss-7dp66033t.xn--p5d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca562jc642x.xn--p5d",
+    "expected": {
+      "result": "xn--zca562jc642x.xn--p5d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b9i.xn--5p9y",
+    "expected": {
+      "result": "xn--b9i.xn--5p9y"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugx66b.xn--0ugz2871c",
+    "expected": {
+      "result": "xn--0ugx66b.xn--0ugz2871c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hdhx157g68o0g.xn--c0e65eu616c34o7a",
+    "expected": {
+      "result": "xn--hdhx157g68o0g.xn--c0e65eu616c34o7a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "ss.xn--lgd10cu829c",
+    "expected": {
+      "result": "ss.xn--lgd10cu829c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca.xn--lgd10cu829c",
+    "expected": {
+      "result": "xn--zca.xn--lgd10cu829c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lqc703ebm93a.xn--9-000p",
+    "expected": {
+      "result": "xn--lqc703ebm93a.xn--9-000p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--m8e.xn----mdb555dkk71m",
+    "expected": {
+      "result": "xn--m8e.xn----mdb555dkk71m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hcb613r.xn--7-pgo.",
+    "expected": {
+      "result": "xn--hcb613r.xn--7-pgo."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hcb613r.xn--7-pgoy530h",
+    "expected": {
+      "result": "xn--hcb613r.xn--7-pgoy530h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hcb887c.xn--7-pgo.",
+    "expected": {
+      "result": "xn--hcb887c.xn--7-pgo."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hcb887c.xn--7-pgoy530h",
+    "expected": {
+      "result": "xn--hcb887c.xn--7-pgoy530h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6,-7i3c..xn--0f9ao925c",
+    "expected": {
+      "result": "xn--6,-7i3c..xn--0f9ao925c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6,-7i3cj157d.xn--0f9ao925c",
+    "expected": {
+      "result": "xn--6,-7i3cj157d.xn--0f9ao925c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--woqs083bel0g.xn--0f9ao925c",
+    "expected": {
+      "result": "xn--woqs083bel0g.xn--0f9ao925c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--rx21bhv12i",
+    "expected": {
+      "result": ".xn--rx21bhv12i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-.xn----pbkx6497q",
+    "expected": {
+      "result": "-.xn----pbkx6497q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t960e.-5ss",
+    "expected": {
+      "result": "xn--t960e.-5ss"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t960e.xn---5-hia",
+    "expected": {
+      "result": "xn--t960e.xn---5-hia"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0s9c.xn--tljz038l0gz4b",
+    "expected": {
+      "result": "xn--0s9c.xn--tljz038l0gz4b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug9533g.xn--tljz038l0gz4b",
+    "expected": {
+      "result": "xn--1ug9533g.xn--tljz038l0gz4b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0s9c.xn--9nd3211w0gz4b",
+    "expected": {
+      "result": "xn--0s9c.xn--9nd3211w0gz4b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug9533g.xn--9nd3211w0gz4b",
+    "expected": {
+      "result": "xn--1ug9533g.xn--9nd3211w0gz4b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ey1p.xn--ss-eq36b",
+    "expected": {
+      "result": "xn--ey1p.xn--ss-eq36b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ey1p.xn--ss-n1tx0508a",
+    "expected": {
+      "result": "xn--ey1p.xn--ss-n1tx0508a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ey1p.xn--zca870nz438b",
+    "expected": {
+      "result": "xn--ey1p.xn--zca870nz438b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zb9h5968x.xn--4xa378i1mfjw7y",
+    "expected": {
+      "result": "xn--zb9h5968x.xn--4xa378i1mfjw7y"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug3766p5nm1b.xn--4xa378i1mfjw7y",
+    "expected": {
+      "result": "xn--0ug3766p5nm1b.xn--4xa378i1mfjw7y"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug3766p5nm1b.xn--3xa578i1mfjw7y",
+    "expected": {
+      "result": "xn--0ug3766p5nm1b.xn--3xa578i1mfjw7y"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "4..1.xn--sf51d",
+    "expected": {
+      "result": "4..1.xn--sf51d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "4..1.xn--1ug64613i",
+    "expected": {
+      "result": "4..1.xn--1ug64613i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--wsh.xn--tsh07994h",
+    "expected": {
+      "result": "xn--wsh.xn--tsh07994h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--wsh.xn--1ug58o74922a",
+    "expected": {
+      "result": "xn--wsh.xn--1ug58o74922a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--blj6306ey091d.xn--9jb4223l",
+    "expected": {
+      "result": "xn--blj6306ey091d.xn--9jb4223l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ugy52cym7p7xu5e.xn--9jb4223l",
+    "expected": {
+      "result": "xn--1ugy52cym7p7xu5e.xn--9jb4223l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--rnd8945ky009c.xn--9jb4223l",
+    "expected": {
+      "result": "xn--rnd8945ky009c.xn--9jb4223l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--rnd479ep20q7x12e.xn--9jb4223l",
+    "expected": {
+      "result": "xn--rnd479ep20q7x12e.xn--9jb4223l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0s9c.xn--5,-81t",
+    "expected": {
+      "result": "xn--0s9c.xn--5,-81t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0s9c.xn--8ug8324p",
+    "expected": {
+      "result": "xn--0s9c.xn--8ug8324p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lmb18944c0g2z.xn----2k81m",
+    "expected": {
+      "result": "xn--lmb18944c0g2z.xn----2k81m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ie9hi1349bqdlb.xn--oj69a",
+    "expected": {
+      "result": "xn--ie9hi1349bqdlb.xn--oj69a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----9snu5320fi76w.xn--4-ivs",
+    "expected": {
+      "result": "xn----9snu5320fi76w.xn--4-ivs"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----9snu5320fi76w.xn--4-sgn589c",
+    "expected": {
+      "result": "xn----9snu5320fi76w.xn--4-sgn589c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----9snu5320fi76w.xn--4-f0g",
+    "expected": {
+      "result": "xn----9snu5320fi76w.xn--4-f0g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----9snu5320fi76w.xn--4-f0g649i",
+    "expected": {
+      "result": "xn----9snu5320fi76w.xn--4-f0g649i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hdh5636g.xn--ci2d",
+    "expected": {
+      "result": "xn--hdh5636g.xn--ci2d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdhz03bxt42d.xn--lrb6479j",
+    "expected": {
+      "result": "xn--gdhz03bxt42d.xn--lrb6479j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdhz03bxt42d.xn--lrb506jqr4n",
+    "expected": {
+      "result": "xn--gdhz03bxt42d.xn--lrb506jqr4n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--jnd802gsm17c.xn--lrb6479j",
+    "expected": {
+      "result": "xn--jnd802gsm17c.xn--lrb6479j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--jnd802gsm17c.xn--lrb506jqr4n",
+    "expected": {
+      "result": "xn--jnd802gsm17c.xn--lrb506jqr4n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u4e.xn--hdhx0084f",
+    "expected": {
+      "result": "xn--u4e.xn--hdhx0084f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--c0e34564d.xn--9ca207st53lg3f",
+    "expected": {
+      "result": "xn--c0e34564d.xn--9ca207st53lg3f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--rlj.xn--vhb294g",
+    "expected": {
+      "result": "xn--rlj.xn--vhb294g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7nd.xn--vhb294g",
+    "expected": {
+      "result": "xn--7nd.xn--vhb294g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--oub.xn--sljz109bpe25dviva",
+    "expected": {
+      "result": "xn--oub.xn--sljz109bpe25dviva"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--oub.xn--8nd9522gpe69cviva",
+    "expected": {
+      "result": "xn--oub.xn--8nd9522gpe69cviva"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdh1854cn19c.xn--kqi",
+    "expected": {
+      "result": "xn--gdh1854cn19c.xn--kqi"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--210d.-",
+    "expected": {
+      "result": "xn--210d.-"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-o7j663bdl7m..xn----381i",
+    "expected": {
+      "result": "xn--1-o7j663bdl7m..xn----381i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--h8e863drj7h.xn----381i",
+    "expected": {
+      "result": "xn--h8e863drj7h.xn----381i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--h8e470bl0d838o.xn----381i",
+    "expected": {
+      "result": "xn--h8e470bl0d838o.xn----381i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn----tgnz80r.xn--kp5b",
+    "expected": {
+      "result": "1.xn----tgnz80r.xn--kp5b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----dcp160o.xn--kp5b",
+    "expected": {
+      "result": "xn----dcp160o.xn--kp5b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----tgnx5rjr6c.xn--kp5b",
+    "expected": {
+      "result": "xn----tgnx5rjr6c.xn--kp5b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--m9j.xn--rtb10784p",
+    "expected": {
+      "result": "xn--m9j.xn--rtb10784p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--m9j.xn--rtb154j9l73w",
+    "expected": {
+      "result": "xn--m9j.xn--rtb154j9l73w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa.xn--3lb1944f",
+    "expected": {
+      "result": "xn--4xa.xn--3lb1944f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa.xn--3lb1944f",
+    "expected": {
+      "result": "xn--3xa.xn--3lb1944f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xmc83135idcxza.xn--tkjwb",
+    "expected": {
+      "result": "xn--xmc83135idcxza.xn--tkjwb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xmc83135idcxza.xn--9md086l",
+    "expected": {
+      "result": "xn--xmc83135idcxza.xn--9md086l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xmc83135idcxza.xn--9md2b",
+    "expected": {
+      "result": "xn--xmc83135idcxza.xn--9md2b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7,-bid991urn3k.xn--1tb13454l",
+    "expected": {
+      "result": "xn--7,-bid991urn3k.xn--1tb13454l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7,-bid991urn3k.xn--1tb334j1197q",
+    "expected": {
+      "result": "xn--7,-bid991urn3k.xn--1tb334j1197q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xcb756i493fwi5o.xn--1tb13454l",
+    "expected": {
+      "result": "xn--xcb756i493fwi5o.xn--1tb13454l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xcb756i493fwi5o.xn--1tb334j1197q",
+    "expected": {
+      "result": "xn--xcb756i493fwi5o.xn--1tb334j1197q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hbf.xn--s5a83117e",
+    "expected": {
+      "result": "xn--hbf.xn--s5a83117e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hbf.xn--d5a86117e",
+    "expected": {
+      "result": "xn--hbf.xn--d5a86117e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7m3d291b.xn--8-vws",
+    "expected": {
+      "result": "xn--7m3d291b.xn--8-vws"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7m3d291b.xn--8-s1g",
+    "expected": {
+      "result": "xn--7m3d291b.xn--8-s1g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zxf.xn--fx7ho0250c",
+    "expected": {
+      "result": "xn--zxf.xn--fx7ho0250c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----7i12hu122k9ire.",
+    "expected": {
+      "result": "xn----7i12hu122k9ire."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----7i12hu122k9ire.xn--0ug",
+    "expected": {
+      "result": "xn----7i12hu122k9ire.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "..xn--s96cu30b",
+    "expected": {
+      "result": "..xn--s96cu30b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--y86c.xn--s96cu30b",
+    "expected": {
+      "result": "xn--y86c.xn--s96cu30b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zi9a.",
+    "expected": {
+      "result": "xn--zi9a."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zi9a.xn--1ug",
+    "expected": {
+      "result": "xn--zi9a.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xm38e.-",
+    "expected": {
+      "result": "xn--xm38e.-"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pgh4639f.xn--ss-ifj426nle504a",
+    "expected": {
+      "result": "xn--pgh4639f.xn--ss-ifj426nle504a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pgh4639f.xn--zca593eo6oc013y",
+    "expected": {
+      "result": "xn--pgh4639f.xn--zca593eo6oc013y"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xta.xn--e91aw9417e",
+    "expected": {
+      "result": "xn--xta.xn--e91aw9417e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7,-gh9hg322i.xn--3ed",
+    "expected": {
+      "result": "xn--7,-gh9hg322i.xn--3ed"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7,-n1t0654eqo3o.xn--3ed",
+    "expected": {
+      "result": "xn--7,-n1t0654eqo3o.xn--3ed"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nc9aq743ds0e.xn--3ed",
+    "expected": {
+      "result": "xn--nc9aq743ds0e.xn--3ed"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug4874cfd0kbmg.xn--3ed",
+    "expected": {
+      "result": "xn--1ug4874cfd0kbmg.xn--3ed"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tc9a.xn--9jd663b",
+    "expected": {
+      "result": "xn--tc9a.xn--9jd663b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--e1g71d.xn--772h",
+    "expected": {
+      "result": "xn--e1g71d.xn--772h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--hdh",
+    "expected": {
+      "result": "xn--0ug.xn--hdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----7m53aj640l.xn----8f4br83t",
+    "expected": {
+      "result": "xn----7m53aj640l.xn----8f4br83t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--87e0ol04cdl39e.xn----qinu247r",
+    "expected": {
+      "result": "xn--87e0ol04cdl39e.xn----qinu247r"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--87e0ol04cdl39e.xn----ugn5e3763s",
+    "expected": {
+      "result": "xn--87e0ol04cdl39e.xn----ugn5e3763s"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ynd2415j.xn--5-dug9054m",
+    "expected": {
+      "result": "xn--ynd2415j.xn--5-dug9054m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----c6jx047j.xn--gff52t",
+    "expected": {
+      "result": "xn----c6jx047j.xn--gff52t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----c6j614b1z4v.xn--gff52t",
+    "expected": {
+      "result": "xn----c6j614b1z4v.xn--gff52t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--td3j.xn--4628b",
+    "expected": {
+      "result": "xn--td3j.xn--4628b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-rfc312cdp45c.xn----nq0j",
+    "expected": {
+      "result": "xn--1-rfc312cdp45c.xn----nq0j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ph26c.xn--281b",
+    "expected": {
+      "result": "xn--ph26c.xn--281b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--z7e98100evc01b.xn--czb",
+    "expected": {
+      "result": "xn--z7e98100evc01b.xn--czb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--6x4u",
+    "expected": {
+      "result": ".xn--6x4u"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.xn--6x4u",
+    "expected": {
+      "result": "xn--1ug.xn--6x4u"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--vn7c.xn--hdh501y8wvfs5h",
+    "expected": {
+      "result": "xn--vn7c.xn--hdh501y8wvfs5h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug2139f.xn--hdh501y8wvfs5h",
+    "expected": {
+      "result": "xn--0ug2139f.xn--hdh501y8wvfs5h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hdh84f.ss",
+    "expected": {
+      "result": "xn--hdh84f.ss"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hdh84f.xn--zca",
+    "expected": {
+      "result": "xn--hdh84f.xn--zca"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--1ch",
+    "expected": {
+      "result": "xn--0ug.xn--1ch"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--461dw464a.xn--v8e29loy65a",
+    "expected": {
+      "result": "xn--461dw464a.xn--v8e29loy65a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--461dw464a.xn--v8e29ldzfo952a",
+    "expected": {
+      "result": "xn--461dw464a.xn--v8e29ldzfo952a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6j00chy9a.xn----81n51bt713h",
+    "expected": {
+      "result": "xn--6j00chy9a.xn----81n51bt713h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug15151gkb5a.xn----81n51bt713h",
+    "expected": {
+      "result": "xn--1ug15151gkb5a.xn----81n51bt713h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6j00chy9a.xn----61n81bt713h",
+    "expected": {
+      "result": "xn--6j00chy9a.xn----61n81bt713h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug15151gkb5a.xn----61n81bt713h",
+    "expected": {
+      "result": "xn--1ug15151gkb5a.xn----61n81bt713h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--kxh.xn--eoc8m432a",
+    "expected": {
+      "result": "xn--kxh.xn--eoc8m432a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug04r.xn--eoc8m432a40i",
+    "expected": {
+      "result": "xn--1ug04r.xn--eoc8m432a40i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n433d.1,",
+    "expected": {
+      "result": "xn--n433d.1,"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n433d.xn--v07h",
+    "expected": {
+      "result": "xn--n433d.xn--v07h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--rbry728b.xn--y88h",
+    "expected": {
+      "result": "xn--rbry728b.xn--y88h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-ib31m.xn--4-pql",
+    "expected": {
+      "result": "xn--3-ib31m.xn--4-pql"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hdh8193c.xn--5z40cp629b",
+    "expected": {
+      "result": "xn--hdh8193c.xn--5z40cp629b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1t56e.xn--1ch153bqvw",
+    "expected": {
+      "result": "xn--1t56e.xn--1ch153bqvw"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1t56e.xn--1ug73gzzpwi3a",
+    "expected": {
+      "result": "xn--1t56e.xn--1ug73gzzpwi3a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1t56e.xn--2nd141ghl2a",
+    "expected": {
+      "result": "xn--1t56e.xn--2nd141ghl2a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1t56e.xn--2nd159e9vb743e",
+    "expected": {
+      "result": "xn--1t56e.xn--2nd159e9vb743e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "3.1.xn--110d.j",
+    "expected": {
+      "result": "3.1.xn--110d.j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tshd3512p.j",
+    "expected": {
+      "result": "xn--tshd3512p.j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--oua.xn--mr9c",
+    "expected": {
+      "result": "xn--oua.xn--mr9c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdh2512e.xn--i4c",
+    "expected": {
+      "result": "xn--gdh2512e.xn--i4c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--fc9a.xn----qmg787k869k",
+    "expected": {
+      "result": "xn--fc9a.xn----qmg787k869k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdh.xn--4tjx101bsg00ds9pyc",
+    "expected": {
+      "result": "xn--gdh.xn--4tjx101bsg00ds9pyc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdh0880o.xn--4tjx101bsg00ds9pyc",
+    "expected": {
+      "result": "xn--gdh0880o.xn--4tjx101bsg00ds9pyc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8v1d.xn--ye9h41035a2qqs",
+    "expected": {
+      "result": "xn--8v1d.xn--ye9h41035a2qqs"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8v1d.xn--1ug1386plvx1cd8vya",
+    "expected": {
+      "result": "xn--8v1d.xn--1ug1386plvx1cd8vya"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-18.xn--rx9c.xn--382h",
+    "expected": {
+      "result": "-18.xn--rx9c.xn--382h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn---18-9m0a.xn--rx9c.xn--382h",
+    "expected": {
+      "result": "xn---18-9m0a.xn--rx9c.xn--382h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ddps939g.xn--382h",
+    "expected": {
+      "result": "xn----ddps939g.xn--382h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----sgn18r3191a.xn--382h",
+    "expected": {
+      "result": "xn----sgn18r3191a.xn--382h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--y86c.xn--t6f5138v",
+    "expected": {
+      "result": "xn--y86c.xn--t6f5138v"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u836e.xn---ss-gl2a",
+    "expected": {
+      "result": "xn--u836e.xn---ss-gl2a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u836e.xn---ss-cn0at5l",
+    "expected": {
+      "result": "xn--u836e.xn---ss-cn0at5l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u836e.xn----qfa750ve7b",
+    "expected": {
+      "result": "xn--u836e.xn----qfa750ve7b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--p8e650b.xn--1ch3a7084l",
+    "expected": {
+      "result": "xn--p8e650b.xn--1ch3a7084l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1fb94204l.xn--dlj",
+    "expected": {
+      "result": "xn--1fb94204l.xn--dlj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1fb94204l.xn--tnd",
+    "expected": {
+      "result": "xn--1fb94204l.xn--tnd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--w720c",
+    "expected": {
+      "result": ".xn--w720c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--w720c",
+    "expected": {
+      "result": "xn--0ug.xn--w720c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--t1c6981c.xn--4c9a21133d",
+    "expected": {
+      "result": "1.xn--t1c6981c.xn--4c9a21133d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--t1c6981c.xn--1ugz184c9lw7i",
+    "expected": {
+      "result": "1.xn--t1c6981c.xn--1ugz184c9lw7i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t1c337io97c.xn--4c9a21133d",
+    "expected": {
+      "result": "xn--t1c337io97c.xn--4c9a21133d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t1c337io97c.xn--1ugz184c9lw7i",
+    "expected": {
+      "result": "xn--t1c337io97c.xn--1ugz184c9lw7i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9zh3057f.xn--j7e103b",
+    "expected": {
+      "result": "xn--9zh3057f.xn--j7e103b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-3.xn--fbf739aq5o",
+    "expected": {
+      "result": "-3.xn--fbf739aq5o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u4e823bq1a.xn--0ugb89o",
+    "expected": {
+      "result": "xn--u4e823bq1a.xn--0ugb89o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u4e319b.xn--1ch",
+    "expected": {
+      "result": "xn--u4e319b.xn--1ch"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--u4e823bcza.xn--0ugb89o",
+    "expected": {
+      "result": "xn--u4e823bcza.xn--0ugb89o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4fd57150h.xn--hdh",
+    "expected": {
+      "result": "xn--4fd57150h.xn--hdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--l76a726rt2h.xn--4xa",
+    "expected": {
+      "result": "xn--l76a726rt2h.xn--4xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--l76a726rt2h.xn--3xa",
+    "expected": {
+      "result": "xn--l76a726rt2h.xn--3xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----zmb.xn--1--i1t",
+    "expected": {
+      "result": "xn----zmb.xn--1--i1t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----xmb.xn--1--i1t",
+    "expected": {
+      "result": "xn----xmb.xn--1--i1t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ggf830f.xn--vkj",
+    "expected": {
+      "result": "xn----ggf830f.xn--vkj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ggf830f.xn--cnd",
+    "expected": {
+      "result": "xn----ggf830f.xn--cnd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--1-1p4r.xn--s7uv61m",
+    "expected": {
+      "result": ".xn--1-1p4r.xn--s7uv61m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.xn--1-1p4r.xn--s7uv61m",
+    "expected": {
+      "result": "xn--1ug.xn--1-1p4r.xn--s7uv61m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--tsh026uql4bew9p",
+    "expected": {
+      "result": ".xn--tsh026uql4bew9p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.xn--tsh026uql4bew9p",
+    "expected": {
+      "result": "xn--1ug.xn--tsh026uql4bew9p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--r3i.xn----2wst7439i",
+    "expected": {
+      "result": "xn--r3i.xn----2wst7439i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--r3i.xn----z1g58579u",
+    "expected": {
+      "result": "xn--r3i.xn----z1g58579u"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--01h3338f.xn--79g270a",
+    "expected": {
+      "result": "xn--01h3338f.xn--79g270a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--o4c1723h8g85gt4ya.xn--4-dvc",
+    "expected": {
+      "result": "xn--o4c1723h8g85gt4ya.xn--4-dvc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3j9a.xn--bua0708eqzrd",
+    "expected": {
+      "result": "xn--3j9a.xn--bua0708eqzrd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--g138cxw05a.xn--k0o",
+    "expected": {
+      "result": "xn--g138cxw05a.xn--k0o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug30527h9mxi.xn--k0o",
+    "expected": {
+      "result": "xn--1ug30527h9mxi.xn--k0o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8,-g9oy26fzu4d.xn--kmb859ja94998b",
+    "expected": {
+      "result": "xn--8,-g9oy26fzu4d.xn--kmb859ja94998b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--c9e433epi4b3j20a.xn--kmb6733w",
+    "expected": {
+      "result": "xn--c9e433epi4b3j20a.xn--kmb6733w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--c9e433epi4b3j20a.xn--kmb859ja94998b",
+    "expected": {
+      "result": "xn--c9e433epi4b3j20a.xn--kmb859ja94998b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b7d82w..xn-----pe4u",
+    "expected": {
+      "result": "xn--b7d82w..xn-----pe4u"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b7d82wo4h..xn-----pe4u",
+    "expected": {
+      "result": "xn--b7d82wo4h..xn-----pe4u"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b7d82w.xn-----c82nz547a",
+    "expected": {
+      "result": "xn--b7d82w.xn-----c82nz547a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b7d82wo4h.xn-----c82nz547a",
+    "expected": {
+      "result": "xn--b7d82wo4h.xn-----c82nz547a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--792h.xn----bse820x",
+    "expected": {
+      "result": "xn--792h.xn----bse820x"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--792h.xn----bse632b",
+    "expected": {
+      "result": "xn--792h.xn----bse632b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9-mfs8024b.xn--0ug",
+    "expected": {
+      "result": "xn--9-mfs8024b.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mta176jjjm.c",
+    "expected": {
+      "result": "xn--mta176jjjm.c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mta176j97cl2q.c",
+    "expected": {
+      "result": "xn--mta176j97cl2q.c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mta930emri.c",
+    "expected": {
+      "result": "xn--mta930emri.c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mta930emribme.c",
+    "expected": {
+      "result": "xn--mta930emribme.c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ua0567e.7.xn--gdh6767c",
+    "expected": {
+      "result": "xn--9ua0567e.7.xn--gdh6767c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ua0567e.xn--7-ngou006d1ttc",
+    "expected": {
+      "result": "xn--9ua0567e.xn--7-ngou006d1ttc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--3ed0b",
+    "expected": {
+      "result": ".xn--3ed0b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--3ed0b",
+    "expected": {
+      "result": "xn--0ug.xn--3ed0b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--3ed0b20h",
+    "expected": {
+      "result": ".xn--3ed0b20h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--3ed0b20h",
+    "expected": {
+      "result": "xn--0ug.xn--3ed0b20h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--3ed0by082k",
+    "expected": {
+      "result": ".xn--3ed0by082k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--3ed0by082k",
+    "expected": {
+      "result": "xn--0ug.xn--3ed0by082k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hdh84488f.xn--xy7cw2886b",
+    "expected": {
+      "result": "xn--hdh84488f.xn--xy7cw2886b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hdh84488f.xn--1ug8099fbjp4e",
+    "expected": {
+      "result": "xn--hdh84488f.xn--1ug8099fbjp4e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--d5a07sn4u297k.xn--2e1b",
+    "expected": {
+      "result": "xn--d5a07sn4u297k.xn--2e1b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3g9a.xn--ud1dz07k",
+    "expected": {
+      "result": "xn--3g9a.xn--ud1dz07k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3e2d79770c.xn--hdh0088abyy1c",
+    "expected": {
+      "result": "xn--3e2d79770c.xn--hdh0088abyy1c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bbf561cf95e57y3e.xn--hdh0834o7mj6b",
+    "expected": {
+      "result": "xn--bbf561cf95e57y3e.xn--hdh0834o7mj6b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bbf561cf95e57y3e.xn--0ugz6gc910ejro8c",
+    "expected": {
+      "result": "xn--bbf561cf95e57y3e.xn--0ugz6gc910ejro8c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tlj.xn--43-274o",
+    "expected": {
+      "result": "xn--tlj.xn--43-274o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9nd.xn--43-274o",
+    "expected": {
+      "result": "xn--9nd.xn--43-274o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--kgd72212e.xn--3j9au7544a",
+    "expected": {
+      "result": "xn--kgd72212e.xn--3j9au7544a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--kgd36f9z57y.xn--3j9au7544a",
+    "expected": {
+      "result": "xn--kgd36f9z57y.xn--3j9au7544a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--kgd7493jee34a.xn--3j9au7544a",
+    "expected": {
+      "result": "xn--kgd7493jee34a.xn--3j9au7544a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6fb.xn--gmb0524f",
+    "expected": {
+      "result": "xn--6fb.xn--gmb0524f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6fb.xn--gmb469jjf1h",
+    "expected": {
+      "result": "xn--6fb.xn--gmb469jjf1h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--c8e.xn--bbf9168i",
+    "expected": {
+      "result": "xn--c8e.xn--bbf9168i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hd7h.xn--46e66060j",
+    "expected": {
+      "result": "xn--hd7h.xn--46e66060j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4m3dv4354a.xn--gdh",
+    "expected": {
+      "result": "xn--4m3dv4354a.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--m0b461k3g2c",
+    "expected": {
+      "result": ".xn--m0b461k3g2c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0on3543c5981i.",
+    "expected": {
+      "result": "xn--0on3543c5981i."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0on3543c5981i.xn--1ug",
+    "expected": {
+      "result": "xn--0on3543c5981i.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--y86c.xn--hdh782b",
+    "expected": {
+      "result": "xn--y86c.xn--hdh782b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "..xn--bnd622g",
+    "expected": {
+      "result": "..xn--bnd622g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--y86c.xn--bnd622g",
+    "expected": {
+      "result": "xn--y86c.xn--bnd622g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----4wsr321ay823p.xn----tfot873s",
+    "expected": {
+      "result": "xn----4wsr321ay823p.xn----tfot873s"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----11g3013fy8x5m.xn----tfot873s",
+    "expected": {
+      "result": "xn----11g3013fy8x5m.xn----tfot873s"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bkd.-",
+    "expected": {
+      "result": "xn--bkd.-"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bkd412fca.xn----sgn",
+    "expected": {
+      "result": "xn--bkd412fca.xn----sgn"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "..xn--87e93m",
+    "expected": {
+      "result": "..xn--87e93m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--y86c.xn--87e93m",
+    "expected": {
+      "result": "xn--y86c.xn--87e93m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----qml..xn--x50zy803a",
+    "expected": {
+      "result": "xn----qml..xn--x50zy803a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----qml.xn--1ug.xn--x50zy803a",
+    "expected": {
+      "result": "xn----qml.xn--1ug.xn--x50zy803a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----qml1407i.xn--x50zy803a",
+    "expected": {
+      "result": "xn----qml1407i.xn--x50zy803a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----qmlv7tw180a.xn--x50zy803a",
+    "expected": {
+      "result": "xn----qmlv7tw180a.xn--x50zy803a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t546e.xn--hdh5166o",
+    "expected": {
+      "result": "xn--t546e.xn--hdh5166o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--skb.xn--osd737a",
+    "expected": {
+      "result": "xn--skb.xn--osd737a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mbm8237g.xn--7-7hf1526p",
+    "expected": {
+      "result": "xn--mbm8237g.xn--7-7hf1526p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-4ep585bkm5p.xn--ifh802b6a",
+    "expected": {
+      "result": "xn--ss-4ep585bkm5p.xn--ifh802b6a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca682johfi89m.xn--ifh802b6a",
+    "expected": {
+      "result": "xn--zca682johfi89m.xn--ifh802b6a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-4epx629f.xn--5nd703gyrh",
+    "expected": {
+      "result": "xn--ss-4epx629f.xn--5nd703gyrh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-4ep585bkm5p.xn--5nd703gyrh",
+    "expected": {
+      "result": "xn--ss-4ep585bkm5p.xn--5nd703gyrh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-4epx629f.xn--undv409k",
+    "expected": {
+      "result": "xn--ss-4epx629f.xn--undv409k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-4ep585bkm5p.xn--undv409k",
+    "expected": {
+      "result": "xn--ss-4ep585bkm5p.xn--undv409k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca682johfi89m.xn--undv409k",
+    "expected": {
+      "result": "xn--zca682johfi89m.xn--undv409k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--4xa24344p",
+    "expected": {
+      "result": ".xn--4xa24344p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.xn--4xa24344p",
+    "expected": {
+      "result": "xn--1ug.xn--4xa24344p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.xn--3xa44344p",
+    "expected": {
+      "result": "xn--1ug.xn--3xa44344p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "11.xn--uz1d59632bxujd.xn----x310m",
+    "expected": {
+      "result": "11.xn--uz1d59632bxujd.xn----x310m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3shy698frsu9dt1me.xn----x310m",
+    "expected": {
+      "result": "xn--3shy698frsu9dt1me.xn----x310m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-.xn--1ug",
+    "expected": {
+      "result": "-.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--d0d41273c887z.xn--8-ob5i",
+    "expected": {
+      "result": "xn--d0d41273c887z.xn--8-ob5i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----zmb048s.xn--rlj2573p",
+    "expected": {
+      "result": "xn----zmb048s.xn--rlj2573p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----xmb348s.xn--rlj2573p",
+    "expected": {
+      "result": "xn----xmb348s.xn--rlj2573p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----zmb.xn--7nd64871a",
+    "expected": {
+      "result": "xn----zmb.xn--7nd64871a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----zmb048s.xn--7nd64871a",
+    "expected": {
+      "result": "xn----zmb048s.xn--7nd64871a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----xmb348s.xn--7nd64871a",
+    "expected": {
+      "result": "xn----xmb348s.xn--7nd64871a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--g747d.xn--xl2a",
+    "expected": {
+      "result": "xn--g747d.xn--xl2a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--p0b.xn--e43b",
+    "expected": {
+      "result": "xn--p0b.xn--e43b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--p0b869i.xn--e43b",
+    "expected": {
+      "result": "xn--p0b869i.xn--e43b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pr3x.xn--rv7w",
+    "expected": {
+      "result": "xn--pr3x.xn--rv7w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--039c42bq865a.xn--4-wvs27840bnrzm",
+    "expected": {
+      "result": "xn--039c42bq865a.xn--4-wvs27840bnrzm"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--039c42bq865a.xn--4-t0g49302fnrzm",
+    "expected": {
+      "result": "xn--039c42bq865a.xn--4-t0g49302fnrzm"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "5.xn--nlb",
+    "expected": {
+      "result": "5.xn--nlb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--i183d.xn--6g3a",
+    "expected": {
+      "result": "xn--i183d.xn--6g3a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug26167i.xn--6g3a",
+    "expected": {
+      "result": "xn--0ug26167i.xn--6g3a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--hh50e.xn----t2c",
+    "expected": {
+      "result": ".xn--hh50e.xn----t2c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--1ug05310k.xn----t2c071q",
+    "expected": {
+      "result": ".xn--1ug05310k.xn----t2c071q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--y86c71305c.xn----t2c",
+    "expected": {
+      "result": "xn--y86c71305c.xn----t2c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug1658ftw26f.xn----t2c071q",
+    "expected": {
+      "result": "xn--1ug1658ftw26f.xn----t2c071q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.j",
+    "expected": {
+      "result": "xn--1ug.j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5cb172r175fug38a.xn--mlj",
+    "expected": {
+      "result": "xn--5cb172r175fug38a.xn--mlj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "ⴍ𿣍ꡨ֮.ⴞ",
+    "expected": {
+      "result": "xn--5cb172r175fug38a.xn--mlj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "Ⴍ𿣍ꡨ֮.Ⴞ",
+    "expected": {
+      "result": "xn--5cb172r175fug38a.xn--mlj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "Ⴍ𿣍ꡨ֮.ⴞ",
+    "expected": {
+      "result": "xn--5cb172r175fug38a.xn--mlj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5cb172r175fug38a.xn--0uga051h",
+    "expected": {
+      "result": "xn--5cb172r175fug38a.xn--0uga051h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5cb347co96jug15a.xn--2nd",
+    "expected": {
+      "result": "xn--5cb347co96jug15a.xn--2nd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5cb347co96jug15a.xn--2nd059ea",
+    "expected": {
+      "result": "xn--5cb347co96jug15a.xn--2nd059ea"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--k97c.xn--q031e",
+    "expected": {
+      "result": "xn--k97c.xn--q031e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--i0b436pkl2g2h42a.xn--0-8le8997mulr5f",
+    "expected": {
+      "result": "xn--i0b436pkl2g2h42a.xn--0-8le8997mulr5f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--i0b601b6r7l2hs0a.xn--0-8le8997mulr5f",
+    "expected": {
+      "result": "xn--i0b601b6r7l2hs0a.xn--0-8le8997mulr5f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lqb.xn--jfb1808v",
+    "expected": {
+      "result": "xn--lqb.xn--jfb1808v"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-yke.xn--8-sl4et308f",
+    "expected": {
+      "result": "xn--3-yke.xn--8-sl4et308f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-yke.xn--8-ugnv982dbkwm",
+    "expected": {
+      "result": "xn--3-yke.xn--8-ugnv982dbkwm"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--cld333gn31h0158l.xn--3g0d",
+    "expected": {
+      "result": "xn--cld333gn31h0158l.xn--3g0d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--rt6a.xn--0ug",
+    "expected": {
+      "result": "xn--rt6a.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--dj8y.",
+    "expected": {
+      "result": "xn--dj8y."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugz7551c.xn--1ug",
+    "expected": {
+      "result": "xn--0ugz7551c.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--wd1d.xn--k946e",
+    "expected": {
+      "result": "xn--wd1d.xn--k946e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug262c.xn--4xa",
+    "expected": {
+      "result": "xn--0ug262c.xn--4xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug262c.xn--3xa",
+    "expected": {
+      "result": "xn--0ug262c.xn--3xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ynd.xn--4xa",
+    "expected": {
+      "result": "xn--ynd.xn--4xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ynd.xn--3xa",
+    "expected": {
+      "result": "xn--ynd.xn--3xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ynd759e.xn--4xa",
+    "expected": {
+      "result": "xn--ynd759e.xn--4xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ynd759e.xn--3xa",
+    "expected": {
+      "result": "xn--ynd759e.xn--3xa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6g3a.xn--0sa8175flwa",
+    "expected": {
+      "result": "xn--6g3a.xn--0sa8175flwa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug0273b.xn--0sa359l6n7g13a",
+    "expected": {
+      "result": "xn--1ug0273b.xn--0sa359l6n7g13a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8di78qvw32y.xn--k80d",
+    "expected": {
+      "result": "xn--8di78qvw32y.xn--k80d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--rnd896i0j14q.xn--k80d",
+    "expected": {
+      "result": "xn--rnd896i0j14q.xn--k80d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--45e.xn--et6h",
+    "expected": {
+      "result": "xn--45e.xn--et6h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--uhb.xn--8tc4527k",
+    "expected": {
+      "result": "xn--uhb.xn--8tc4527k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--uhb882k.xn--8tc4527k",
+    "expected": {
+      "result": "xn--uhb882k.xn--8tc4527k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-jl59biy67d.xn--ss-4d11aw87d",
+    "expected": {
+      "result": "xn--ss-jl59biy67d.xn--ss-4d11aw87d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca20040bgrkh.xn--zca3653v86qa",
+    "expected": {
+      "result": "xn--zca20040bgrkh.xn--zca3653v86qa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.xn--0ug",
+    "expected": {
+      "result": "xn--1ug.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--s136e.",
+    "expected": {
+      "result": "xn--s136e."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ym9av13acp85w.20.xn--d846e",
+    "expected": {
+      "result": "xn--ym9av13acp85w.20.xn--d846e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ym9av13acp85w.xn--dth22121k",
+    "expected": {
+      "result": "xn--ym9av13acp85w.xn--dth22121k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug..",
+    "expected": {
+      "result": "xn--0ug.."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--y86c",
+    "expected": {
+      "result": ".xn--y86c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--y86c",
+    "expected": {
+      "result": "xn--0ug.xn--y86c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn---3-p9o.xn--ss---276a",
+    "expected": {
+      "result": "xn---3-p9o.xn--ss---276a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn---3-p9o.xn-----fia9303a",
+    "expected": {
+      "result": "xn---3-p9o.xn-----fia9303a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ibf35138o.xn--fpfz94g",
+    "expected": {
+      "result": "xn--ibf35138o.xn--fpfz94g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-rj42h.1.xn--2-13k96240l",
+    "expected": {
+      "result": "xn--3-rj42h.1.xn--2-13k96240l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-rj42h.xn--2-13k746cq465x",
+    "expected": {
+      "result": "xn--3-rj42h.xn--2-13k746cq465x"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--51-l1t..xn--8-ugn00i",
+    "expected": {
+      "result": "xn--51-l1t..xn--8-ugn00i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5-ecp.xn--8-ogo",
+    "expected": {
+      "result": "xn--5-ecp.xn--8-ogo"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5-tgnz5r.xn--8-ugn00i",
+    "expected": {
+      "result": "xn--5-tgnz5r.xn--8-ugn00i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nbc229o4y27dgskb.xn--gdh",
+    "expected": {
+      "result": "xn--nbc229o4y27dgskb.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nbc493aro75ggskb.xn--gdh",
+    "expected": {
+      "result": "xn--nbc493aro75ggskb.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5,-op8g373c.xn--4sf0725i",
+    "expected": {
+      "result": "xn--5,-op8g373c.xn--4sf0725i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5,-i1tz135dnbqa.xn--4sf36u6u4w",
+    "expected": {
+      "result": "xn--5,-i1tz135dnbqa.xn--4sf36u6u4w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2q5a751a653w.xn--4sf0725i",
+    "expected": {
+      "result": "xn--2q5a751a653w.xn--4sf0725i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug4208b2vjuk63a.xn--4sf36u6u4w",
+    "expected": {
+      "result": "xn--0ug4208b2vjuk63a.xn--4sf36u6u4w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b5q.xn--v7e6041kqqd4m251b",
+    "expected": {
+      "result": "xn--b5q.xn--v7e6041kqqd4m251b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--27-l1tb",
+    "expected": {
+      "result": "1.xn--27-l1tb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----z8j.xn--1-5671m",
+    "expected": {
+      "result": "xn----z8j.xn--1-5671m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zed372mdj2do3v4h.xn--e5h11w",
+    "expected": {
+      "result": "xn--zed372mdj2do3v4h.xn--e5h11w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zed372mdj2do3v4h.xn--0uga678bgyh",
+    "expected": {
+      "result": "xn--zed372mdj2do3v4h.xn--0uga678bgyh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zed54dz10wo343g.xn--nnd651i",
+    "expected": {
+      "result": "xn--zed54dz10wo343g.xn--nnd651i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zed54dz10wo343g.xn--nnd089ea464d",
+    "expected": {
+      "result": "xn--zed54dz10wo343g.xn--nnd089ea464d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4-xu7i.",
+    "expected": {
+      "result": "xn--4-xu7i."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4-xu7i.xn--1ug",
+    "expected": {
+      "result": "xn--4-xu7i.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mlju35u7qx2f.xn--et3bn23n",
+    "expected": {
+      "result": "xn--mlju35u7qx2f.xn--et3bn23n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mlju35u7qx2f.xn--0ugb6122js83c",
+    "expected": {
+      "result": "xn--mlju35u7qx2f.xn--0ugb6122js83c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2nd6803c7q37d.xn--et3bn23n",
+    "expected": {
+      "result": "xn--2nd6803c7q37d.xn--et3bn23n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2nd6803c7q37d.xn--0ugb6122js83c",
+    "expected": {
+      "result": "xn--2nd6803c7q37d.xn--0ugb6122js83c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--5-24jyf768b.xn--lqw213ime95g",
+    "expected": {
+      "result": "xn--5-24jyf768b.xn--lqw213ime95g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn---8-bv5o..7.xn--c35nf1622b",
+    "expected": {
+      "result": "xn---8-bv5o..7.xn--c35nf1622b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----scp6252h.xn--zshy411yzpx2d",
+    "expected": {
+      "result": "xn----scp6252h.xn--zshy411yzpx2d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugc160hb36e.xn--gdh",
+    "expected": {
+      "result": "xn--0ugc160hb36e.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8md0962c.xn--gdh",
+    "expected": {
+      "result": "xn--8md0962c.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8md700fea3748f.xn--gdh",
+    "expected": {
+      "result": "xn--8md700fea3748f.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t8c.xn--iz4a43209d",
+    "expected": {
+      "result": "xn--t8c.xn--iz4a43209d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t8c059f.xn--iz4a43209d",
+    "expected": {
+      "result": "xn--t8c059f.xn--iz4a43209d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ep37b.xn----hec165lho83b",
+    "expected": {
+      "result": "xn--ep37b.xn----hec165lho83b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nu4s.xn--4xa153j7im",
+    "expected": {
+      "result": "xn--nu4s.xn--4xa153j7im"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nu4s.xn--4xa153jk8cs1q",
+    "expected": {
+      "result": "xn--nu4s.xn--4xa153jk8cs1q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nu4s.xn--3xa353jk8cs1q",
+    "expected": {
+      "result": "xn--nu4s.xn--3xa353jk8cs1q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nu4s.xn--4xa217dxri",
+    "expected": {
+      "result": "xn--nu4s.xn--4xa217dxri"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nu4s.xn--4xa217dxriome",
+    "expected": {
+      "result": "xn--nu4s.xn--4xa217dxriome"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--nu4s.xn--3xa417dxriome",
+    "expected": {
+      "result": "xn--nu4s.xn--3xa417dxriome"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--sv9a..xn--mfc",
+    "expected": {
+      "result": "1.xn--sv9a..xn--mfc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--0ug7185c..xn--mfc",
+    "expected": {
+      "result": "1.xn--0ug7185c..xn--mfc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tsh0720cse8b.xn--mfc",
+    "expected": {
+      "result": "xn--tsh0720cse8b.xn--mfc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug78o720myr1c.xn--mfc",
+    "expected": {
+      "result": "xn--0ug78o720myr1c.xn--mfc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "ss.xn--0zf22107b",
+    "expected": {
+      "result": "ss.xn--0zf22107b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-n1t.xn--0zf22107b",
+    "expected": {
+      "result": "xn--ss-n1t.xn--0zf22107b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca870n.xn--0zf22107b",
+    "expected": {
+      "result": "xn--zca870n.xn--0zf22107b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdhz656g.xn--gdh",
+    "expected": {
+      "result": "xn--gdhz656g.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugy6glz29a.xn--gdh",
+    "expected": {
+      "result": "xn--0ugy6glz29a.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--my8h.xn--psd",
+    "expected": {
+      "result": "xn--my8h.xn--psd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--my8h.xn--cl7c",
+    "expected": {
+      "result": "xn--my8h.xn--cl7c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1zxq3199c.xn--4-678b",
+    "expected": {
+      "result": "xn--1zxq3199c.xn--4-678b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2y75e.xn-----1l15eer88n",
+    "expected": {
+      "result": "xn--2y75e.xn-----1l15eer88n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--sz1a.xn----mrd9984r3dl0i",
+    "expected": {
+      "result": "xn--sz1a.xn----mrd9984r3dl0i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa477d.xn--epb",
+    "expected": {
+      "result": "xn--4xa477d.xn--epb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa677d.xn--epb",
+    "expected": {
+      "result": "xn--3xa677d.xn--epb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pt9c.xn--hnd666l",
+    "expected": {
+      "result": "xn--pt9c.xn--hnd666l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--pt9c.xn--hndy",
+    "expected": {
+      "result": "xn--pt9c.xn--hndy"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1fk.xn--vta284a9o563a",
+    "expected": {
+      "result": "xn--1fk.xn--vta284a9o563a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0uga242k.xn--vta284a9o563a",
+    "expected": {
+      "result": "xn--0uga242k.xn--vta284a9o563a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-ews6985n35s3g.xn--7-cve6271r",
+    "expected": {
+      "result": "xn--3-ews6985n35s3g.xn--7-cve6271r"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-b1g83426a35t0g.xn--7-cve6271r",
+    "expected": {
+      "result": "xn--3-b1g83426a35t0g.xn--7-cve6271r"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--eco.1.xn--ms39a",
+    "expected": {
+      "result": "xn--eco.1.xn--ms39a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug491l.xn--1-rgn.xn--ms39a",
+    "expected": {
+      "result": "xn--0ug491l.xn--1-rgn.xn--ms39a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--eco.xn--tsh21126d",
+    "expected": {
+      "result": "xn--eco.xn--tsh21126d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug491l.xn--0ug88oot66q",
+    "expected": {
+      "result": "xn--0ug491l.xn--0ug88oot66q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ss-ir6ln166b.xn--weg",
+    "expected": {
+      "result": "xn--1ss-ir6ln166b.xn--weg"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-qfa2471kdb0d.xn--weg",
+    "expected": {
+      "result": "xn--1-qfa2471kdb0d.xn--weg"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3j78f.xn--mkb20b",
+    "expected": {
+      "result": "xn--3j78f.xn--mkb20b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--dth6033bzbvx.xn--tsh9439b",
+    "expected": {
+      "result": "xn--dth6033bzbvx.xn--tsh9439b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tnd.xn--ss-jbe65aw27i",
+    "expected": {
+      "result": "xn--tnd.xn--ss-jbe65aw27i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tnd.xn--zca912alh227g",
+    "expected": {
+      "result": "xn--tnd.xn--zca912alh227g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--73g39298c.xn--hdhz171b",
+    "expected": {
+      "result": "xn--73g39298c.xn--hdhz171b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--f3g73398c.xn--hdhz171b",
+    "expected": {
+      "result": "xn--f3g73398c.xn--hdhz171b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--ss--bi1b",
+    "expected": {
+      "result": "xn--0ug.xn--ss--bi1b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn----pfa2305a",
+    "expected": {
+      "result": "xn--0ug.xn----pfa2305a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--ss--4rn",
+    "expected": {
+      "result": ".xn--ss--4rn"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--ss--4rn",
+    "expected": {
+      "result": "xn--0ug.xn--ss--4rn"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn----pfa042j",
+    "expected": {
+      "result": "xn--0ug.xn----pfa042j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----bh61m.xn--gdhz157g0em1d",
+    "expected": {
+      "result": "xn----bh61m.xn--gdhz157g0em1d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3n36e.xn--gdh992byu01p",
+    "expected": {
+      "result": "xn--3n36e.xn--gdh992byu01p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugc90904y.xn--gdh992byu01p",
+    "expected": {
+      "result": "xn--0ugc90904y.xn--gdh992byu01p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3n36e.xn--hnd112gpz83n",
+    "expected": {
+      "result": "xn--3n36e.xn--hnd112gpz83n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugc90904y.xn--hnd112gpz83n",
+    "expected": {
+      "result": "xn--0ugc90904y.xn--hnd112gpz83n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7kj1858k.xn--pi6b",
+    "expected": {
+      "result": "xn--7kj1858k.xn--pi6b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ond3755u.xn--pi6b",
+    "expected": {
+      "result": "xn--ond3755u.xn--pi6b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0-z6j.xn--8lh28773l",
+    "expected": {
+      "result": "xn--0-z6j.xn--8lh28773l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0-z6jy93b.xn--8lh28773l",
+    "expected": {
+      "result": "xn--0-z6jy93b.xn--8lh28773l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9-i0j5967eg3qz.xn--ss-l1t",
+    "expected": {
+      "result": "xn--9-i0j5967eg3qz.xn--ss-l1t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9-i0j5967eg3qz.xn--zca770n",
+    "expected": {
+      "result": "xn--9-i0j5967eg3qz.xn--zca770n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "9.xn----ogo..xn----xj54d1s69k",
+    "expected": {
+      "result": "9.xn----ogo..xn----xj54d1s69k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ogot9g.xn----n89hl0522az9u2a",
+    "expected": {
+      "result": "xn----ogot9g.xn----n89hl0522az9u2a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----3vs.xn--1ug532c",
+    "expected": {
+      "result": "xn----3vs.xn--1ug532c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----00g.xn--hnd",
+    "expected": {
+      "result": "xn----00g.xn--hnd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----00g.xn--hnd399e",
+    "expected": {
+      "result": "xn----00g.xn--hnd399e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--fze.xn----ly8i",
+    "expected": {
+      "result": "xn--fze.xn----ly8i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----pw5e.xn--ss-7jd10716y",
+    "expected": {
+      "result": "xn----pw5e.xn--ss-7jd10716y"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----pw5e.xn--zca50wfv060a",
+    "expected": {
+      "result": "xn----pw5e.xn--zca50wfv060a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-ksd277tlo7s.xn--8-f0jx021l",
+    "expected": {
+      "result": "xn--3-ksd277tlo7s.xn--8-f0jx021l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-.xn--nei54421f",
+    "expected": {
+      "result": "-.xn--nei54421f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-.xn--1ug800aq795s",
+    "expected": {
+      "result": "-.xn--1ug800aq795s"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--52-dwx47758j.xn--kd3hk431k",
+    "expected": {
+      "result": "xn--52-dwx47758j.xn--kd3hk431k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-.xn----ukp70432h",
+    "expected": {
+      "result": "-.xn----ukp70432h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa.xn--dhbip2802atb20c",
+    "expected": {
+      "result": "xn--4xa.xn--dhbip2802atb20c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa.xn--dhbip2802atb20c",
+    "expected": {
+      "result": "xn--3xa.xn--dhbip2802atb20c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "9.xn--dbf91222q",
+    "expected": {
+      "result": "9.xn--dbf91222q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--hva754s.xn--0ug",
+    "expected": {
+      "result": ".xn--hva754s.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hva754sy94k.",
+    "expected": {
+      "result": "xn--hva754sy94k."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hva754sy94k.xn--0ug",
+    "expected": {
+      "result": "xn--hva754sy94k.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--hva929d.",
+    "expected": {
+      "result": ".xn--hva929d."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--hva929d.xn--0ug",
+    "expected": {
+      "result": ".xn--hva929d.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hva929dl29p.",
+    "expected": {
+      "result": "xn--hva929dl29p."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hva929dl29p.xn--0ug",
+    "expected": {
+      "result": "xn--hva929dl29p.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hva929d.",
+    "expected": {
+      "result": "xn--hva929d."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--hzb.xn--bnd2938u",
+    "expected": {
+      "result": "xn--hzb.xn--bnd2938u"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--2-me5ay1273i",
+    "expected": {
+      "result": ".xn--2-me5ay1273i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugb.xn--2-me5ay1273i",
+    "expected": {
+      "result": "xn--0ugb.xn--2-me5ay1273i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----rq4re4997d.xn--l707b",
+    "expected": {
+      "result": "xn----rq4re4997d.xn--l707b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--z272f.xn--etl.xn--1-smc.",
+    "expected": {
+      "result": "xn--z272f.xn--etl.xn--1-smc."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--etlt457ccrq7h.xn--jgb476m",
+    "expected": {
+      "result": "xn--etlt457ccrq7h.xn--jgb476m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug754gxl4ldlt0k.xn--jgb476m",
+    "expected": {
+      "result": "xn--0ug754gxl4ldlt0k.xn--jgb476m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0tb8725k.xn--tu8d.xn--7kj73887a",
+    "expected": {
+      "result": "xn--0tb8725k.xn--tu8d.xn--7kj73887a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0tb8725k.xn--7kj9008dt18a7py9c",
+    "expected": {
+      "result": "xn--0tb8725k.xn--7kj9008dt18a7py9c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0tb8725k.xn--tu8d.xn--ond97931d",
+    "expected": {
+      "result": "xn--0tb8725k.xn--tu8d.xn--ond97931d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0tb8725k.xn--ond3562jt18a7py9c",
+    "expected": {
+      "result": "xn--0tb8725k.xn--ond3562jt18a7py9c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--vfh16m67gx1162b.xn--ro1d",
+    "expected": {
+      "result": "xn--vfh16m67gx1162b.xn--ro1d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9nd623g4zc5z060c.xn--ro1d",
+    "expected": {
+      "result": "xn--9nd623g4zc5z060c.xn--ro1d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--qutw175s.xn----mimu6tf67j",
+    "expected": {
+      "result": "xn--qutw175s.xn----mimu6tf67j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug592ykp6b.xn----mck373i",
+    "expected": {
+      "result": "xn--1ug592ykp6b.xn----mck373i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--p9ut19m.xn----k1g451d",
+    "expected": {
+      "result": "xn--p9ut19m.xn----k1g451d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug592ykp6b.xn----k1g451d",
+    "expected": {
+      "result": "xn--1ug592ykp6b.xn----k1g451d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug2473c.16.xn--3-nyc0117m",
+    "expected": {
+      "result": "xn--0ug2473c.16.xn--3-nyc0117m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9r8a.xn--3-nyc678tu07m",
+    "expected": {
+      "result": "xn--9r8a.xn--3-nyc678tu07m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug2473c.xn--3-nyc678tu07m",
+    "expected": {
+      "result": "xn--0ug2473c.xn--3-nyc678tu07m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-5bt6845n.xn--1ug",
+    "expected": {
+      "result": "xn--1-5bt6845n.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "f.xn--45hz6953f",
+    "expected": {
+      "result": "f.xn--45hz6953f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ic246gs21p.xn--2-nws2918ndrjr",
+    "expected": {
+      "result": "xn--9ic246gs21p.xn--2-nws2918ndrjr"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--9ic246gs21p.xn--2-k1g43076adrwq",
+    "expected": {
+      "result": "xn--9ic246gs21p.xn--2-k1g43076adrwq"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-yi00h..xn--4grs325b",
+    "expected": {
+      "result": "xn--1-yi00h..xn--4grs325b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-rgna61159u..xn--4grs325b",
+    "expected": {
+      "result": "xn--1-rgna61159u..xn--4grs325b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tsh11906f.xn--4grs325b",
+    "expected": {
+      "result": "xn--tsh11906f.xn--4grs325b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0uga855aez302a.xn--4grs325b",
+    "expected": {
+      "result": "xn--0uga855aez302a.xn--4grs325b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--27e.xn--7cy81125a0yq4a",
+    "expected": {
+      "result": "xn--27e.xn--7cy81125a0yq4a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0uga.1.xn--9-ogo",
+    "expected": {
+      "result": "xn--0uga.1.xn--9-ogo"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--9-ogo37g",
+    "expected": {
+      "result": ".xn--9-ogo37g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0uga.xn--9-ogo37g",
+    "expected": {
+      "result": "xn--0uga.xn--9-ogo37g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--w0g.xn----bd0j",
+    "expected": {
+      "result": "xn--w0g.xn----bd0j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----gyg3618i.xn--jc9ao4185a",
+    "expected": {
+      "result": "xn----gyg3618i.xn--jc9ao4185a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----gyg250jio7k.xn--1ug8774cri56d",
+    "expected": {
+      "result": "xn----gyg250jio7k.xn--1ug8774cri56d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xytw701b.xn--yc9c",
+    "expected": {
+      "result": "xn--xytw701b.xn--yc9c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mlj0486jgl2j.xn--hbf6853f",
+    "expected": {
+      "result": "xn--mlj0486jgl2j.xn--hbf6853f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2nd8876sgl2j.xn--hbf6853f",
+    "expected": {
+      "result": "xn--2nd8876sgl2j.xn--hbf6853f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-f4j585j.b.",
+    "expected": {
+      "result": "xn--ss-f4j585j.b."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca679eh2l.b.",
+    "expected": {
+      "result": "xn--zca679eh2l.b."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-f4j.xn--tsh",
+    "expected": {
+      "result": "xn--ss-f4j.xn--tsh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-f4j585j.xn--tsh",
+    "expected": {
+      "result": "xn--ss-f4j585j.xn--tsh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca679eh2l.xn--tsh",
+    "expected": {
+      "result": "xn--zca679eh2l.xn--tsh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8-sgn10i.",
+    "expected": {
+      "result": "xn--8-sgn10i."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8-ngo.xn--z3e",
+    "expected": {
+      "result": "xn--8-ngo.xn--z3e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--8-sgn10i.xn--z3e",
+    "expected": {
+      "result": "xn--8-sgn10i.xn--z3e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--fbf851c.xn--ko1u.xn--rkj",
+    "expected": {
+      "result": "xn--fbf851c.xn--ko1u.xn--rkj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--fbf851cq98poxw1a.xn--rkj",
+    "expected": {
+      "result": "xn--fbf851cq98poxw1a.xn--rkj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--fbf851c.xn--ko1u.xn--7md",
+    "expected": {
+      "result": "xn--fbf851c.xn--ko1u.xn--7md"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--fbf851cq98poxw1a.xn--7md",
+    "expected": {
+      "result": "xn--fbf851cq98poxw1a.xn--7md"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--vfd.xn----fhd",
+    "expected": {
+      "result": "xn--vfd.xn----fhd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tbg.xn--11-5o7k.1.xn--k469f",
+    "expected": {
+      "result": "xn--tbg.xn--11-5o7k.1.xn--k469f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tbg.xn--tsht7586kyts9l",
+    "expected": {
+      "result": "xn--tbg.xn--tsht7586kyts9l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--7bi44996f.xn--9-o706d",
+    "expected": {
+      "result": "1.xn--7bi44996f.xn--9-o706d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tsh24g49550b.xn--9-o706d",
+    "expected": {
+      "result": "xn--tsh24g49550b.xn--9-o706d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa.xn--0f9ars",
+    "expected": {
+      "result": "xn--4xa.xn--0f9ars"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa.xn--0f9ars",
+    "expected": {
+      "result": "xn--3xa.xn--0f9ars"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-3xm292b6044r..xn--9-6jd87310jtcqs",
+    "expected": {
+      "result": "xn--1-3xm292b6044r..xn--9-6jd87310jtcqs"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6lg26tvvc6v99z.xn--9-6jd87310jtcqs",
+    "expected": {
+      "result": "xn--6lg26tvvc6v99z.xn--9-6jd87310jtcqs"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----s2c.xn--ss-066q",
+    "expected": {
+      "result": "xn----s2c.xn--ss-066q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----s2c071q.xn--ss-066q",
+    "expected": {
+      "result": "xn----s2c071q.xn--ss-066q"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----s2c071q.xn--zca7848m",
+    "expected": {
+      "result": "xn----s2c071q.xn--zca7848m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----b5h1837n2ok9f.xn----mkm.",
+    "expected": {
+      "result": "xn----b5h1837n2ok9f.xn----mkm."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----b5h1837n2ok9f.xn----mkmw278h",
+    "expected": {
+      "result": "xn----b5h1837n2ok9f.xn----mkmw278h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "..xn--cof61594i",
+    "expected": {
+      "result": "..xn--cof61594i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--y86c.xn--cof61594i",
+    "expected": {
+      "result": "xn--y86c.xn--cof61594i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--jk3d.xn----iz68g",
+    "expected": {
+      "result": "xn--jk3d.xn----iz68g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2856e.xn--6o3a",
+    "expected": {
+      "result": "xn--2856e.xn--6o3a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4kj.xn--p01x",
+    "expected": {
+      "result": "xn--4kj.xn--p01x"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4kj.xn--0ug56448b",
+    "expected": {
+      "result": "xn--4kj.xn--0ug56448b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lnd.xn--p01x",
+    "expected": {
+      "result": "xn--lnd.xn--p01x"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lnd.xn--0ug56448b",
+    "expected": {
+      "result": "xn--lnd.xn--0ug56448b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ugn.xn--mlj8559d",
+    "expected": {
+      "result": "xn----ugn.xn--mlj8559d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-.xn--2nd2315j",
+    "expected": {
+      "result": "-.xn--2nd2315j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ugn.xn--2nd2315j",
+    "expected": {
+      "result": "xn----ugn.xn--2nd2315j"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-ubc826a.xn--xmc",
+    "expected": {
+      "result": "xn--ss-ubc826a.xn--xmc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ss-ubc826ab34b.xn--xmc",
+    "expected": {
+      "result": "xn--ss-ubc826ab34b.xn--xmc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca39lk1di19a.xn--xmc",
+    "expected": {
+      "result": "xn--zca39lk1di19a.xn--xmc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--zca19ln1di19a.xn--xmc",
+    "expected": {
+      "result": "xn--zca19ln1di19a.xn--xmc"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ch.xn--1ug",
+    "expected": {
+      "result": "xn--1ch.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa502av8297a.xn--4xa6055k",
+    "expected": {
+      "result": "xn--4xa502av8297a.xn--4xa6055k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa502av8297a.xn--3xa8055k",
+    "expected": {
+      "result": "xn--4xa502av8297a.xn--3xa8055k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa702av8297a.xn--3xa8055k",
+    "expected": {
+      "result": "xn--3xa702av8297a.xn--3xa8055k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--s264a.xn--pw2b",
+    "expected": {
+      "result": "xn--s264a.xn--pw2b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--57e0440k.xn--k86h",
+    "expected": {
+      "result": "xn--57e0440k.xn--k86h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--j890g.xn--w7e",
+    "expected": {
+      "result": "xn--j890g.xn--w7e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b6s0078f.xn--0ic",
+    "expected": {
+      "result": "xn--b6s0078f.xn--0ic"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--b6s0078f.xn--0ic557h",
+    "expected": {
+      "result": "xn--b6s0078f.xn--0ic557h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--q823a",
+    "expected": {
+      "result": ".xn--q823a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--q823a",
+    "expected": {
+      "result": "xn--0ug.xn--q823a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ukju77frl47r.xn--yl0d",
+    "expected": {
+      "result": "xn--ukju77frl47r.xn--yl0d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--bnd074zr557n.xn--yl0d",
+    "expected": {
+      "result": "xn--bnd074zr557n.xn--yl0d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-.xn--y86c",
+    "expected": {
+      "result": "-.xn--y86c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.f",
+    "expected": {
+      "result": "xn--1ug.f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug914h.ss",
+    "expected": {
+      "result": "xn--1ug914h.ss"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug914h.xn--zca",
+    "expected": {
+      "result": "xn--1ug914h.xn--zca"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--h327f",
+    "expected": {
+      "result": ".xn--h327f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug.xn--h327f",
+    "expected": {
+      "result": "xn--1ug.xn--h327f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--h79w4z99a.xn--6-tfo",
+    "expected": {
+      "result": "xn--h79w4z99a.xn--6-tfo"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--98e.xn--om9c",
+    "expected": {
+      "result": "xn--98e.xn--om9c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2-2zf840fk16m.xn--sob093b2m7s.",
+    "expected": {
+      "result": "xn--2-2zf840fk16m.xn--sob093b2m7s."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2-2zf840fk16m.xn--sob093bj62sz9d",
+    "expected": {
+      "result": "xn--2-2zf840fk16m.xn--sob093bj62sz9d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gm57d.xn----tfo4949b3664m",
+    "expected": {
+      "result": "xn--gm57d.xn----tfo4949b3664m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ef8c.xn--2v9a",
+    "expected": {
+      "result": "xn----ef8c.xn--2v9a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--jnd1986v.xn--gdh",
+    "expected": {
+      "result": "xn--jnd1986v.xn--gdh"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gky8837e.xn--0ug",
+    "expected": {
+      "result": "xn--gky8837e.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug.xn--0ug",
+    "expected": {
+      "result": "xn--0ug.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--flj.xn--qdb0605f14ycrms3c",
+    "expected": {
+      "result": "xn--flj.xn--qdb0605f14ycrms3c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--vnd.xn--qdb0605f14ycrms3c",
+    "expected": {
+      "result": "xn--vnd.xn--qdb0605f14ycrms3c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--8j4a..xn--8zb",
+    "expected": {
+      "result": "1.xn--8j4a..xn--8zb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tsh4490bfe8c.xn--8zb",
+    "expected": {
+      "result": "xn--tsh4490bfe8c.xn--8zb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--uof548an0j.xn--o4c",
+    "expected": {
+      "result": "xn--uof548an0j.xn--o4c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--uof63xk4bf3s.xn--o4c732g",
+    "expected": {
+      "result": "xn--uof63xk4bf3s.xn--o4c732g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--co6h.xn--1-kwssa",
+    "expected": {
+      "result": "xn--co6h.xn--1-kwssa"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--co6h.xn--1-h1g429s",
+    "expected": {
+      "result": "xn--co6h.xn--1-h1g429s"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--co6h.xn--1-h1gs",
+    "expected": {
+      "result": "xn--co6h.xn--1-h1gs"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--l98a.xn--14-jsj57880f.",
+    "expected": {
+      "result": "xn--l98a.xn--14-jsj57880f."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--l98a.xn--dgd218hhp28d",
+    "expected": {
+      "result": "xn--l98a.xn--dgd218hhp28d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--84-s850a.xn--1uga573cfq1w",
+    "expected": {
+      "result": "xn--84-s850a.xn--1uga573cfq1w"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-ex54e..c",
+    "expected": {
+      "result": "xn--1-ex54e..c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-ex54e..xn--2-rgn",
+    "expected": {
+      "result": "xn--1-ex54e..xn--2-rgn"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tsh94183d.c",
+    "expected": {
+      "result": "xn--tsh94183d.c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tsh94183d.xn--2-rgn",
+    "expected": {
+      "result": "xn--tsh94183d.xn--2-rgn"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugb.xn--ss-bh7o",
+    "expected": {
+      "result": "xn--0ugb.xn--ss-bh7o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugb.xn--zca0732l",
+    "expected": {
+      "result": "xn--0ugb.xn--zca0732l"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--0ug287dj0o.xn--gd9a",
+    "expected": {
+      "result": ".xn--0ug287dj0o.xn--gd9a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--qekw60dns9k.xn--gd9a",
+    "expected": {
+      "result": "xn--qekw60dns9k.xn--gd9a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug287dj0or48o.xn--gd9a",
+    "expected": {
+      "result": "xn--0ug287dj0or48o.xn--gd9a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "1.xn--4x6j.xn--jof45148n",
+    "expected": {
+      "result": "1.xn--4x6j.xn--jof45148n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1-rgn.xn--4x6j.xn--jof45148n",
+    "expected": {
+      "result": "xn--1-rgn.xn--4x6j.xn--jof45148n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tshw462r.xn--jof45148n",
+    "expected": {
+      "result": "xn--tshw462r.xn--jof45148n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ug88o7471d.xn--jof45148n",
+    "expected": {
+      "result": "xn--0ug88o7471d.xn--jof45148n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--9-ecp936non25a",
+    "expected": {
+      "result": ".xn--9-ecp936non25a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3f1h.xn--91-030c1650n.",
+    "expected": {
+      "result": "xn--3f1h.xn--91-030c1650n."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3f1h.xn--9-ecp936non25a",
+    "expected": {
+      "result": "xn--3f1h.xn--9-ecp936non25a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "-0.xn--r4e872ah77nghm",
+    "expected": {
+      "result": "-0.xn--r4e872ah77nghm"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1od555l3a.xn--9ic",
+    "expected": {
+      "result": "xn--1od555l3a.xn--9ic"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--tndt4hvw.xn--9ic",
+    "expected": {
+      "result": "xn--tndt4hvw.xn--9ic"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1od7wz74eeb.xn--9ic",
+    "expected": {
+      "result": "xn--1od7wz74eeb.xn--9ic"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3nd0etsm92g.xn--9ic",
+    "expected": {
+      "result": "xn--3nd0etsm92g.xn--9ic"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--l96h.xn--o8e4044k",
+    "expected": {
+      "result": "xn--l96h.xn--o8e4044k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--l96h.xn--03e93aq365d",
+    "expected": {
+      "result": "xn--l96h.xn--03e93aq365d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3-sl4eu679e.xn----xn4e",
+    "expected": {
+      "result": "xn--3-sl4eu679e.xn----xn4e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--lrd.xn--s8c05302k",
+    "expected": {
+      "result": "xn--lrd.xn--s8c05302k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--xkjw3965g.xn--ne6h",
+    "expected": {
+      "result": "xn--xkjw3965g.xn--ne6h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--end82983m.xn--ne6h",
+    "expected": {
+      "result": "xn--end82983m.xn--ne6h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--mi60a.xn--6-sl4es8023c",
+    "expected": {
+      "result": "xn--mi60a.xn--6-sl4es8023c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--qlj1559dr224h.xn--skj",
+    "expected": {
+      "result": "xn--qlj1559dr224h.xn--skj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6nd5215jr2u0h.xn--skj",
+    "expected": {
+      "result": "xn--6nd5215jr2u0h.xn--skj"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6nd5215jr2u0h.xn--8md",
+    "expected": {
+      "result": "xn--6nd5215jr2u0h.xn--8md"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4-w93ej7463a9io5a.xn--4xa31142bk3f0d",
+    "expected": {
+      "result": "xn--4-w93ej7463a9io5a.xn--4xa31142bk3f0d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4-w93ej7463a9io5a.xn--3xa51142bk3f0d",
+    "expected": {
+      "result": "xn--4-w93ej7463a9io5a.xn--3xa51142bk3f0d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "𾢬。ܩ。쯙5",
+    "expected": {
+      "result": "xn--t92s.xn--znb.xn--5-y88f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "𾢬。ܩ。쯙5",
+    "expected": {
+      "result": "xn--t92s.xn--znb.xn--5-y88f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--t92s.xn--znb.xn--5-y88f",
+    "expected": {
+      "result": "xn--t92s.xn--znb.xn--5-y88f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "𾢬.ܩ.쯙5",
+    "expected": {
+      "result": "xn--t92s.xn--znb.xn--5-y88f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "𾢬.ܩ.쯙5",
+    "expected": {
+      "result": "xn--t92s.xn--znb.xn--5-y88f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--m4e.xn--2-ku7i",
+    "expected": {
+      "result": "xn--m4e.xn--2-ku7i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--m4e.xn--2-tgnv469h",
+    "expected": {
+      "result": "xn--m4e.xn--2-tgnv469h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2v9a.xn--ss-q40dp97m",
+    "expected": {
+      "result": "xn--2v9a.xn--ss-q40dp97m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2v9a.xn--zca7637b14za",
+    "expected": {
+      "result": "xn--2v9a.xn--zca7637b14za"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa2260lk3b8z15g.xn--tw9ct349a",
+    "expected": {
+      "result": "xn--4xa2260lk3b8z15g.xn--tw9ct349a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--4xa2260lk3b8z15g.xn--0ug4653g2xzf",
+    "expected": {
+      "result": "xn--4xa2260lk3b8z15g.xn--0ug4653g2xzf"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--3xa4260lk3b8z15g.xn--0ug4653g2xzf",
+    "expected": {
+      "result": "xn--3xa4260lk3b8z15g.xn--0ug4653g2xzf"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2-4jtr4282f.xn--m78h",
+    "expected": {
+      "result": "xn--2-4jtr4282f.xn--m78h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2-4jtr4282f.xn--1ugz946p",
+    "expected": {
+      "result": "xn--2-4jtr4282f.xn--1ugz946p"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--n82h.xn--63iw010f",
+    "expected": {
+      "result": "xn--n82h.xn--63iw010f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn---3,-3eu.xn--9h2d",
+    "expected": {
+      "result": "xn---3,-3eu.xn--9h2d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn---3,-3eu051c.xn--9h2d",
+    "expected": {
+      "result": "xn---3,-3eu051c.xn--9h2d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----pck1820x.xn--9h2d",
+    "expected": {
+      "result": "xn----pck1820x.xn--9h2d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----pck312bx563c.xn--9h2d",
+    "expected": {
+      "result": "xn----pck312bx563c.xn--9h2d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--z3e.xn----938f",
+    "expected": {
+      "result": "xn--z3e.xn----938f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--wz1d.1.xn----rg03o",
+    "expected": {
+      "result": "xn--wz1d.1.xn----rg03o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugy057g.1.xn----rg03o",
+    "expected": {
+      "result": "xn--0ugy057g.1.xn----rg03o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--wz1d.xn----dcp29674o",
+    "expected": {
+      "result": "xn--wz1d.xn----dcp29674o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0ugy057g.xn----dcp29674o",
+    "expected": {
+      "result": "xn--0ugy057g.xn----dcp29674o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----ukg9938i.xn----4u5m",
+    "expected": {
+      "result": "xn----ukg9938i.xn----4u5m"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----9mo67451g.xn----qj7b",
+    "expected": {
+      "result": "xn----9mo67451g.xn----qj7b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----sgn90kn5663a.xn----qj7b",
+    "expected": {
+      "result": "xn----sgn90kn5663a.xn----qj7b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----qi38c.xn----jxc827k",
+    "expected": {
+      "result": "xn----qi38c.xn----jxc827k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": ".xn--mgb1a7bt462h.xn--17e10qe61f9r71s",
+    "expected": {
+      "result": ".xn--mgb1a7bt462h.xn--17e10qe61f9r71s"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----9tg11172akr8b.ss",
+    "expected": {
+      "result": "xn----9tg11172akr8b.ss"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----9tg11172akr8b.xn--zca",
+    "expected": {
+      "result": "xn----9tg11172akr8b.xn--zca"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----jmf.xn--5-ufo50192e",
+    "expected": {
+      "result": "xn----jmf.xn--5-ufo50192e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----jmf215lda.xn--5-ufo50192e",
+    "expected": {
+      "result": "xn----jmf215lda.xn--5-ufo50192e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gc5a.xn--ybc83044ppga",
+    "expected": {
+      "result": "xn--gc5a.xn--ybc83044ppga"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6-8cb306hms1a.xn--ss-2vq",
+    "expected": {
+      "result": "xn--6-8cb306hms1a.xn--ss-2vq"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6-8cb555h2b.xn--ss-2vq",
+    "expected": {
+      "result": "xn--6-8cb555h2b.xn--ss-2vq"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--6-8cb555h2b.xn--zca894k",
+    "expected": {
+      "result": "xn--6-8cb555h2b.xn--zca894k"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--eo08b.xn--hdh3385g",
+    "expected": {
+      "result": "xn--eo08b.xn--hdh3385g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--619ep9154c.",
+    "expected": {
+      "result": "xn--619ep9154c."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--619ep9154c.xn--psd",
+    "expected": {
+      "result": "xn--619ep9154c.xn--psd"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--619ep9154c.xn--cl7c",
+    "expected": {
+      "result": "xn--619ep9154c.xn--cl7c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--vi56e.xn--2-w91i",
+    "expected": {
+      "result": "xn--vi56e.xn--2-w91i"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7pj.ss",
+    "expected": {
+      "result": "xn--7pj.ss"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7pj.xn--ss-n1t",
+    "expected": {
+      "result": "xn--7pj.xn--ss-n1t"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7pj.xn--zca870n",
+    "expected": {
+      "result": "xn--7pj.xn--zca870n"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--7zv.xn--0ug",
+    "expected": {
+      "result": "xn--7zv.xn--0ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----n50a258u.xn---1-up07j.",
+    "expected": {
+      "result": "xn----n50a258u.xn---1-up07j."
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn----n50a258u.xn----ecp33805f",
+    "expected": {
+      "result": "xn----n50a258u.xn----ecp33805f"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ebf031cf7196a.xn--587c",
+    "expected": {
+      "result": "xn--ebf031cf7196a.xn--587c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ebf031cf7196a.xn--1ug9540g",
+    "expected": {
+      "result": "xn--ebf031cf7196a.xn--1ug9540g"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--sn3d59267c.xn--4hb",
+    "expected": {
+      "result": "xn--sn3d59267c.xn--4hb"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ie8c.xn--2g51a",
+    "expected": {
+      "result": "xn--ie8c.xn--2g51a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--ie8c.xn--0ug03366c",
+    "expected": {
+      "result": "xn--ie8c.xn--0ug03366c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--gdh.xn----cr99a1w710b",
+    "expected": {
+      "result": "xn--gdh.xn----cr99a1w710b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug95g.xn----cr99a1w710b",
+    "expected": {
+      "result": "xn--1ug95g.xn----cr99a1w710b"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2u2a.xn--5-uws5848bpf44e",
+    "expected": {
+      "result": "xn--2u2a.xn--5-uws5848bpf44e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1uga7691f.xn--5-uws5848bpf44e",
+    "expected": {
+      "result": "xn--1uga7691f.xn--5-uws5848bpf44e"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2u2a.xn--5-r1g7167ipfw8d",
+    "expected": {
+      "result": "xn--2u2a.xn--5-r1g7167ipfw8d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1uga7691f.xn--5-r1g7167ipfw8d",
+    "expected": {
+      "result": "xn--1uga7691f.xn--5-r1g7167ipfw8d"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--0m9as84e2e21c.c",
+    "expected": {
+      "result": "xn--0m9as84e2e21c.c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1ug1435cfkyaoi04d.c",
+    "expected": {
+      "result": "xn--1ug1435cfkyaoi04d.c"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1chy468a.xn--2ed",
+    "expected": {
+      "result": "xn--1chy468a.xn--2ed"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--r97c.xn--1ug",
+    "expected": {
+      "result": "xn--r97c.xn--1ug"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--2g1d14o.xn--jti",
+    "expected": {
+      "result": "xn--2g1d14o.xn--jti"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1mnx647cg3x1b.xn--4-zfb5123a",
+    "expected": {
+      "result": "xn--1mnx647cg3x1b.xn--4-zfb5123a"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1mnx647cg3x1b.xn--4-zfb502tlsl",
+    "expected": {
+      "result": "xn--1mnx647cg3x1b.xn--4-zfb502tlsl"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1mnx647cg3x1b.xn--4-zfb324h",
+    "expected": {
+      "result": "xn--1mnx647cg3x1b.xn--4-zfb324h"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  },
+  {
+    "suite": "idna",
+    "input": "xn--1mnx647cg3x1b.xn--4-zfb324h32o",
+    "expected": {
+      "result": "xn--1mnx647cg3x1b.xn--4-zfb324h32o"
+    },
+    "actual": {
+      "result": "failure"
+    }
+  }
+]
