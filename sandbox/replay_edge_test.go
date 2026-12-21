@@ -2,10 +2,6 @@
 
 package sandbox_test
 
-// Reproductions from the M5 review of record and replay. Each test fails on
-// the code it was written against (m5-hardening at 3de231c) and passes once
-// the finding it names is fixed.
-
 import (
 	"bytes"
 	"context"
@@ -29,12 +25,11 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// TestReviewReplayChargesHostResultBytes records a call that a host
-// function's result pushes over Limits.MaxBridgeBytes. host charges the
-// result's bytes inside its Host.Go work, which a replay never runs, so the
-// replay's budget is short by those bytes, the call succeeds, and a faithful
-// journal of unchanged code is reported as a divergence.
-func TestReviewReplayChargesHostResultBytes(t *testing.T) {
+// TestReplayChargesHostResultBytes records a call that a host
+// function's result pushes over Limits.MaxBridgeBytes. The replay never runs
+// the Host.Go work that charged those bytes, and still replays the limit
+// error.
+func TestReplayChargesHostResultBytes(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
 	big := strings.Repeat("x", 1000)
@@ -61,14 +56,11 @@ func TestReviewReplayChargesHostResultBytes(t *testing.T) {
 	}
 }
 
-// TestReviewNestedGostdSlipsPastTheRefusal wraps gostd's installer in an
-// InstallerFunc, as a consumer bundling its installers (like platform.Core)
-// would. checkReplayable looks only at the top level of Config.Globals, so
-// New records gostd and Replay replays it, and the replay's synchronous
-// trySend really sends on a channel that Go owns.
-func TestReviewNestedGostdSlipsPastTheRefusal(t *testing.T) {
+// TestJournalRefusesNestedGostd wraps gostd's installer in an
+// InstallerFunc, as a consumer bundling its installers would. New with a
+// Journal refuses it as it refuses gostd listed directly.
+func TestJournalRefusesNestedGostd(t *testing.T) {
 	leakcheck.Check(t)
-	ctx := testContext(t)
 	inbox := gostd.NewChan[int](10)
 	bundle := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		return gostd.Install(gostd.Options{Grant: map[string]any{"inbox": inbox}}).Install(h)
@@ -85,19 +77,8 @@ func TestReviewNestedGostdSlipsPastTheRefusal(t *testing.T) {
 	cfg.Journal = &journal
 	sb, err := sandbox.New(cfg)
 	if err == nil {
-		mustLoad(t, sb, "main.js")
-		call(t, sb, "f")
 		sb.Close()
-		t.Errorf("New with a Journal accepted gostd inside an InstallerFunc; want it refused as when it is listed directly")
-	} else {
-		return // fixed
-	}
-	cfg.Journal = nil
-	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal.Bytes())); err == nil {
-		t.Errorf("Replay with gostd inside an InstallerFunc succeeded")
-	}
-	if n := inbox.Len(); n != 1 {
-		t.Errorf("inbox holds %d values after the recording and the replay; the replay sent on a Go channel", n)
+		t.Fatal("New with a Journal accepted gostd inside an InstallerFunc; want it refused as when it is listed directly")
 	}
 }
 
@@ -109,12 +90,10 @@ func (w blockingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestReviewBlockingJournalBlocksTheOwner gives the sandbox a journal whose
-// writer stalls, such as a pipe or a network stream that has stopped
-// draining. The owner goroutine writes and flushes the journal itself, so a
-// Load ignores its context, Limits.Deadline cannot stop it, and Close does
-// not return until the writer moves again.
-func TestReviewBlockingJournalBlocksTheOwner(t *testing.T) {
+// TestBlockingJournalDoesNotBlockTheSandbox gives the sandbox a journal whose
+// writer stalls, like a pipe nobody drains. Load still ends with its context,
+// and Close returns and reports the journal incomplete.
+func TestBlockingJournalDoesNotBlockTheSandbox(t *testing.T) {
 	leakcheck.Check(t)
 	w := blockingWriter{make(chan struct{})}
 	unblocked := false
@@ -174,13 +153,11 @@ func flagger(on *atomic.Bool) sandbox.Installer {
 	})
 }
 
-// TestReviewReplayRunsPastTheRecordedDeadline records a call that returns at
-// once under a 100ms Limits.Deadline. In the replay a synchronous native
-// returns another value and the same code spins without reading the journal.
-// The journal's header holds the deadline, but the replay ignores it, so only
-// Replay's own context ends the replay, and with context.Background it never
-// returns. The difference is never reported as a Divergence.
-func TestReviewReplayRunsPastTheRecordedDeadline(t *testing.T) {
+// TestReplayStopsPastTheRecordedDeadline records a call that returns at
+// once under a 100ms Limits.Deadline. In the replay an unjournaled native
+// makes it spin, and Replay reports a Divergence soon after the recorded
+// deadline.
+func TestReplayStopsPastTheRecordedDeadline(t *testing.T) {
 	leakcheck.Check(t)
 	var on atomic.Bool
 	cfg := sandbox.Config{
@@ -204,10 +181,10 @@ func TestReviewReplayRunsPastTheRecordedDeadline(t *testing.T) {
 	}
 }
 
-// TestReviewReplayOfAJournalWithoutItsEnd deletes the end line of a call
-// that a deadline stopped in JavaScript. Nothing tells the replay to stop the
-// spin, so it runs until Replay's context ends.
-func TestReviewReplayOfAJournalWithoutItsEnd(t *testing.T) {
+// TestReplayOfAJournalWithoutItsEnd deletes the end line of a call
+// that a deadline stopped in JavaScript. The replay reports a Divergence
+// instead of spinning until Replay's context ends.
+func TestReplayOfAJournalWithoutItsEnd(t *testing.T) {
 	leakcheck.Check(t)
 	cfg := sandbox.Config{
 		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function spin() { for (;;); }`)}}),
@@ -235,12 +212,9 @@ func TestReviewReplayOfAJournalWithoutItsEnd(t *testing.T) {
 	}
 }
 
-// TestReviewEffectInACleanup has an installer report an effect from a
-// Host.Cleanup, on the owner goroutine as Effect asks. release writes the
-// close line and flushes the journal before it runs the cleanups, so the
-// recording loses the effect, and the replay, which runs the same cleanup
-// after the journal's close, reports a divergence for an unchanged run.
-func TestReviewEffectInACleanup(t *testing.T) {
+// TestEffectInACleanupReplays has an installer report an effect from a
+// Host.Cleanup. The journal keeps the effect, and the replay matches it.
+func TestEffectInACleanupReplays(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
 	closer := sandbox.InstallerFunc(func(h sandbox.Host) error {
@@ -263,14 +237,12 @@ func TestReviewEffectInACleanup(t *testing.T) {
 	}
 }
 
-// TestReviewReplayDropsALaterNativesLog extends
-// TestReplayKeepsLogsAfterTheLastEvent: the call's last event is noisy's
-// effect, and a second native, quiet, logs through Host.Log without an
-// effect before the call spins into its deadline. The replay ends the call's
-// context as noisy returns, so quiet never runs and its line is missing.
-// Replay documents that it compares only effects and results, so it reports
-// no difference, and the replay logs nothing the recording did not.
-func TestReviewReplayDropsALaterNativesLog(t *testing.T) {
+// TestReplayMayDropALogAfterTheLastEvent extends
+// TestReplayKeepsLogsAfterTheLastEvent with a second native, quiet, that
+// logs without an effect after the call's last event. The replay may stop
+// before quiet runs, as Replay documents, but logs nothing the recording did
+// not.
+func TestReplayMayDropALogAfterTheLastEvent(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
 	var log lines
@@ -313,14 +285,11 @@ func TestReviewReplayDropsALaterNativesLog(t *testing.T) {
 	}
 }
 
-// TestReviewReplayOfGCDependentRun records a run in which a WeakRef's target
+// TestReplayOfGCDependentRun records a run in which a WeakRef's target
 // is collected and a FinalizationRegistry callback logs between two calls.
-// Ekuma backs both with Go weak pointers and cleanups, so what a script sees
-// depends on when Go's collector ran. The journal records neither, and an
-// unchanged run diverges when the replay's collector does not run at the
-// same point. Replay documents this: the replay is a Divergence, or, if its
-// collector ran at the same points, the same run.
-func TestReviewReplayOfGCDependentRun(t *testing.T) {
+// Ekuma backs both with Go weak pointers and cleanups, so the replay is a
+// Divergence unless its collector runs at the same points.
+func TestReplayOfGCDependentRun(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
 	cfg := sandbox.Config{
@@ -353,14 +322,10 @@ func TestReviewReplayOfGCDependentRun(t *testing.T) {
 	}
 }
 
-// TestReviewStallProbeReadsTheClock has a Host.GoWait whose blocked
-// function reads Host.Clock. Both are on the owner goroutine, which the
-// Journal and GoWait docs allow, so the recording journals the reading. A
-// replay takes the idle decision from the journal and never calls blocked,
-// so it does not consume the reading and an unchanged run diverges. (The
-// recording's probe count and order also follow Go's map iteration order in
-// stalled, so a replay could not repeat them either.)
-func TestReviewStallProbeReadsTheClock(t *testing.T) {
+// TestStallProbeClockReadIsNotJournaled has a Host.GoWait whose blocked
+// function reads Host.Clock. A replay never calls blocked, so the recording
+// must not journal that reading.
+func TestStallProbeClockReadIsNotJournaled(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
 	waiter := sandbox.InstallerFunc(func(h sandbox.Host) error {

@@ -93,8 +93,8 @@ func ticksDuringSlowOpen(t *testing.T, entry string, journal *bytes.Buffer) (tic
 	time.Sleep(20 * time.Millisecond) // let the interval settle into its rhythm
 	mustLoad(t, sb, entry)
 	start, end := src.window()
-	// Only the interior: a tick in the millisecond Open started or ended
-	// can fire just before the owner enters Open or just after it returns.
+	// Only the interior: a tick in the millisecond Open started or ended can
+	// fire just before the owner goroutine enters Open or just after it returns.
 	ticks = call(t, sb, "ticksIn", start+1, end-1)
 	stopRun()
 	if err := <-runDone; !errors.Is(err, context.Canceled) {
@@ -107,9 +107,8 @@ func ticksDuringSlowOpen(t *testing.T, entry string, journal *bytes.Buffer) (tic
 	return ticks, cfg
 }
 
-// TestSlowEntryFetchDoesNotStallTimers is the measured case from
-// docs/EKUMA-PATCHES.md, item 3, with the slow module as Load's entry: a
-// 5 ms interval keeps firing while the entry's Open takes 60 ms.
+// TestSlowEntryFetchDoesNotStallTimers pins that a 5 ms interval keeps
+// firing while Load's entry takes 60 ms to open.
 func TestSlowEntryFetchDoesNotStallTimers(t *testing.T) {
 	leakcheck.Check(t)
 	ticks, _ := ticksDuringSlowOpen(t, "slow.js", nil)
@@ -120,17 +119,16 @@ func TestSlowEntryFetchDoesNotStallTimers(t *testing.T) {
 	}
 }
 
-// TestSlowStaticImportStillStallsTimers is the control, and documents the
-// limit: a slow module imported statically by the entry is read by Ekuma's
-// synchronous loader on the owner goroutine, so the interval stops while it
-// is read.
+// TestSlowStaticImportStillStallsTimers is the control. Ekuma's synchronous
+// loader reads a static import on the owner goroutine, so the interval stops
+// while it is read.
 func TestSlowStaticImportStillStallsTimers(t *testing.T) {
 	leakcheck.Check(t)
 	ticks, _ := ticksDuringSlowOpen(t, "static.js", nil)
 	var n int
 	json.Unmarshal([]byte(ticks), &n)
 	if n > 0 {
-		t.Errorf("%d ticks fell inside a 60 ms static import; the loader no longer blocks, so update the limit in the docs", n)
+		t.Errorf("%d ticks fell inside a 60 ms static import; the loader no longer blocks, so update source.Source's bundling advice (https://github.com/hajimehoshi/ekuma/issues/38)", n)
 	}
 }
 

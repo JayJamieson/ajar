@@ -18,16 +18,12 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// TestReviewReplayAcrossTimeZones records a run in one process with
-// TZ=Pacific/Auckland and replays it in another with TZ=UTC. Date's
-// local-time methods read the host's zone (time.Local), which Ekuma uses
-// unless VM.SetTimeZone is called and which the journal does not record, so
-// an unchanged run replays as a divergence on a machine in another zone.
-//
-// stamp, a host function, formats a Host.Clock reading in its own zone,
-// which is time.Local, so the replay must also read the clock in the
+// TestReplayAcrossTimeZones records a run in a child process with
+// TZ=Pacific/Auckland and replays it in another with TZ=UTC. Ekuma's Date
+// reads time.Local unless VM.SetTimeZone is called, and stamp formats a
+// Host.Clock reading in time.Local, so the replay must take both from the
 // recording's zone.
-func TestReviewReplayAcrossTimeZones(t *testing.T) {
+func TestReplayAcrossTimeZones(t *testing.T) {
 	stamper := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
 		return vm.Global().Set(context.Background(), "stamp", vm.FuncOf("stamp", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
@@ -39,8 +35,8 @@ func TestReviewReplayAcrossTimeZones(t *testing.T) {
 			`export function f() { return [new Date(Date.UTC(2026, 0, 1)).getHours(), new Date(0).toString(), stamp()]; }`)}}),
 		Globals: []sandbox.Installer{stamper},
 	}
-	if file := os.Getenv("AJAR_REVIEW_TZ_JOURNAL"); file != "" {
-		switch os.Getenv("AJAR_REVIEW_TZ_MODE") {
+	if file := os.Getenv("AJAR_REPLAY_TZ_JOURNAL"); file != "" {
+		switch os.Getenv("AJAR_REPLAY_TZ_MODE") {
 		case "record":
 			journal := record(t, cfg, func(sb sandbox.Sandbox) {
 				mustLoad(t, sb, "main.js")
@@ -61,8 +57,8 @@ func TestReviewReplayAcrossTimeZones(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "journal")
 	run := func(mode, tz string) string {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestReviewReplayAcrossTimeZones$", "-test.count=1")
-		cmd.Env = append(os.Environ(), "AJAR_REVIEW_TZ_JOURNAL="+file, "AJAR_REVIEW_TZ_MODE="+mode, "TZ="+tz)
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReplayAcrossTimeZones$", "-test.count=1")
+		cmd.Env = append(os.Environ(), "AJAR_REPLAY_TZ_JOURNAL="+file, "AJAR_REPLAY_TZ_MODE="+mode, "TZ="+tz)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s with TZ=%s: %v\n%s", mode, tz, err, out)

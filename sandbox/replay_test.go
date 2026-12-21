@@ -275,7 +275,7 @@ func TestReplayOfRunEndedByItsContext(t *testing.T) {
 }
 
 // stopper installs stop(), which calls *cancel if it is set. Tests set it
-// while recording; a replay finds it nil.
+// while recording, and a replay finds it nil.
 func stopper(cancel *func()) sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
@@ -542,8 +542,8 @@ func TestReplayRepeatsErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Replay: %v", err)
 	}
-	// The last call was refused before the owner took it, so it ran nothing
-	// and is not in the journal.
+	// The last call was refused before the owner goroutine took it, so it ran
+	// nothing and is not in the journal.
 	if got := outcomesOf(outcomes); !equalOutcomes(got, recorded[:len(recorded)-1]) {
 		t.Errorf("outcomes differ:\nrecorded: %q\nreplayed: %q", recorded, got)
 	}
@@ -553,9 +553,9 @@ func TestReplayRepeatsErrors(t *testing.T) {
 }
 
 // TestReplayOfRunsStoppedAtRandomTimes ends Run at random moments of a busy
-// event loop, so that the end lands on whatever the owner was doing: firing
-// a timer, settling a Go result, waiting, or reporting rejections. Every
-// recording must replay to the same outcomes and log.
+// event loop, so that the end lands on whatever the owner goroutine was
+// doing: firing a timer, settling a Go result, waiting, or reporting
+// rejections. Every recording must replay to the same outcomes and log.
 func TestReplayOfRunsStoppedAtRandomTimes(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
@@ -568,7 +568,8 @@ func TestReplayOfRunsStoppedAtRandomTimes(t *testing.T) {
 		}
 	}))
 	// arm starts the countdown to the end of a recorded Run from that Run's
-	// first timer, so that the end never comes before the owner takes Run.
+	// first timer, so that the end never comes before the owner goroutine
+	// takes Run.
 	var arm func()
 	armer := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
@@ -619,7 +620,7 @@ func TestReplayOfRunsStoppedAtRandomTimes(t *testing.T) {
 				arm = nil
 				recorded = append(recorded, outcomeOf("Run", "", nil, err))
 				if errors.Is(err, sandbox.ErrPoisoned) {
-					return // later requests are refused before the owner sees them
+					return // later requests are refused before the owner goroutine sees them
 				}
 				out, err := sb.Call(ctx, "count")
 				recorded = append(recorded, outcomeOf("Call", "count", out, err))

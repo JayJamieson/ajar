@@ -2,8 +2,6 @@
 
 package sandbox_test
 
-// M5 demo criterion 2 from docs/M5.md: a recorded run replays identically.
-
 import (
 	"bytes"
 	"context"
@@ -120,7 +118,7 @@ func outcomeOf(method, name string, result json.RawMessage, err error) outcome {
 	return o
 }
 
-func TestDemoRecordedRunReplaysIdentically(t *testing.T) {
+func TestRecordedRunReplaysIdentically(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
 	src := source.Dir(writeDir(t, map[string]string{"main.js": demoJS}))
@@ -196,7 +194,6 @@ func TestDemoRecordedRunReplaysIdentically(t *testing.T) {
 	}
 	t.Logf("journal: %d lines, %d bytes; tick ran %d times", bytes.Count(journal.Bytes(), []byte("\n")), journal.Len(), ticks.Load())
 
-	// Replay with tick unavailable.
 	saved := bytes.Clone(journal.Bytes())
 	dead := func(context.Context, struct{}) (tickResult, error) {
 		t.Error("tick's Go function ran during the replay")

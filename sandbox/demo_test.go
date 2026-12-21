@@ -2,8 +2,6 @@
 
 package sandbox_test
 
-// The five M0 demo criteria from docs/M0.md, one test each.
-
 import (
 	"context"
 	"errors"
@@ -20,8 +18,8 @@ import (
 	"github.com/JayJamieson/ajar/source"
 )
 
-// Demo 1: a script using setTimeout and promises runs to completion under Run.
-func TestDemo1TimersAndPromisesUnderRun(t *testing.T) {
+// A script using setTimeout and promises runs to completion under Run.
+func TestTimersAndPromisesUnderRun(t *testing.T) {
 	leakcheck.Check(t)
 	dir := writeDir(t, map[string]string{"main.js": `
 		const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -62,9 +60,9 @@ func TestDemo1TimersAndPromisesUnderRun(t *testing.T) {
 	}
 }
 
-// Demo 2: with the fake clock, Advance(10 * time.Second) fires a 10-second
+// With the fake clock, Advance(10 * time.Second) fires a 10-second
 // interval exactly once per step, in order.
-func TestDemo2FakeClockInterval(t *testing.T) {
+func TestFakeClockInterval(t *testing.T) {
 	leakcheck.Check(t)
 	dir := writeDir(t, map[string]string{"main.js": `
 		const start = Date.now();
@@ -97,10 +95,10 @@ func TestDemo2FakeClockInterval(t *testing.T) {
 	}
 }
 
-// Demo 3: while(true){} is stopped at the deadline, Poisoned() is true, every
+// while(true){} is stopped at the deadline, Poisoned() is true, every
 // later call fails fast with ErrPoisoned, and a new sandbox from the same
 // config runs the next call.
-func TestDemo3DeadlinePoisonReplace(t *testing.T) {
+func TestDeadlinePoisonReplace(t *testing.T) {
 	leakcheck.Check(t)
 	dir := writeDir(t, map[string]string{"main.js": `
 		export function spin() { while (true) {} }
@@ -147,9 +145,9 @@ func TestDemo3DeadlinePoisonReplace(t *testing.T) {
 	}
 }
 
-// Demo 4: a JS exception comes back as *ScriptError with message and stack,
+// A JS exception comes back as *ScriptError with message and stack,
 // and the sandbox stays usable.
-func TestDemo4ScriptErrorKeepsSandboxUsable(t *testing.T) {
+func TestScriptErrorKeepsSandboxUsable(t *testing.T) {
 	leakcheck.Check(t)
 	dir := writeDir(t, map[string]string{"main.js": `
 		function check(x) {
@@ -199,8 +197,8 @@ func TestDemo4ScriptErrorKeepsSandboxUsable(t *testing.T) {
 	}
 }
 
-// Demo 5: Close during a pending timer returns without leaking goroutines.
-func TestDemo5CloseDuringPendingTimer(t *testing.T) {
+// Close during a pending timer returns without leaking goroutines.
+func TestCloseDuringPendingTimer(t *testing.T) {
 	leakcheck.Check(t)
 	dir := writeDir(t, map[string]string{"main.js": `
 		setTimeout(() => {}, 3_600_000);
@@ -245,6 +243,4 @@ func TestDemo5CloseDuringPendingTimer(t *testing.T) {
 	if clk.Timers() != 0 {
 		t.Errorf("%d fake-clock timers still registered after Close", clk.Timers())
 	}
-	// leakcheck verifies on cleanup that the owner goroutine and every other
-	// goroutine started by this test have exited.
 }

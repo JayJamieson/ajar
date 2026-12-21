@@ -98,7 +98,7 @@ func TestJournalGivesUpOnACloser(t *testing.T) {
 }
 
 // TestJournalKeepsABareWriterItCannotUnblock uses a bare io.Writer. Close
-// still returns within its bound and reports the journal incomplete; the
+// still returns within its bound and reports the journal incomplete. The
 // writer goroutine ends only when the test releases the Write.
 func TestJournalKeepsABareWriterItCannotUnblock(t *testing.T) {
 	leakcheck.Check(t)
@@ -166,7 +166,7 @@ func TestReplayGivesUpOnACloser(t *testing.T) {
 }
 
 // TestReplayKeepsABareReaderItCannotUnblock feeds Replay a bare io.Reader
-// that blocks. Replay still ends with its context; the reading goroutine
+// that blocks. Replay still ends with its context. The reading goroutine
 // ends only when the test releases the Read.
 func TestReplayKeepsABareReaderItCannotUnblock(t *testing.T) {
 	leakcheck.Check(t)

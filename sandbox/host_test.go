@@ -319,7 +319,7 @@ func TestHostGoWaitStalls(t *testing.T) {
 		t.Fatalf("the stall poisoned the sandbox or took %v", time.Since(start))
 	}
 	// A pending timer or an ordinary Go operation could still let JavaScript
-	// run, so neither stalls; both end in another stall once they are done.
+	// run, so neither stalls. Both end in another stall once they are done.
 	for _, fn := range []string{"waitWithTimer", "waitWithGo"} {
 		start := time.Now()
 		if _, err := sb.Call(ctx, fn); !errors.Is(err, sandbox.ErrStalled) || time.Since(start) < 25*time.Millisecond {
