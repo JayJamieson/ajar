@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -35,6 +36,7 @@ type server struct {
 	closing bool
 	wake    chan struct{}
 	runs    sync.WaitGroup
+	running atomic.Int32 // Runs in flight
 }
 
 // job is one request in the child.
@@ -224,7 +226,12 @@ func (s *server) dispatch() {
 	for j := s.next(); j != nil; j = s.next() {
 		switch j.f.Op {
 		case opRun:
-			s.runs.Go(func() { s.answer(j, nil, s.sb.Run(j.ctx)) })
+			s.running.Add(1)
+			s.runs.Go(func() {
+				err := s.sb.Run(j.ctx)
+				s.running.Add(-1)
+				s.answer(j, nil, err)
+			})
 		case opLoad:
 			s.started(j)
 			s.answer(j, nil, s.sb.Load(j.ctx, j.f.Entry))
@@ -242,9 +249,11 @@ func (s *server) dispatch() {
 
 // started tells the parent that a Load or Call has left the queue, when the
 // sandbox has a Limits.Deadline, so the parent can kill a child that misses
-// it by Grace.
+// it by Grace. While a Run is in flight it does not: the request now waits
+// in the sandbox for Run's current event, and its deadline starts only when
+// that ends.
 func (s *server) started(j *job) {
-	if s.deadline > 0 {
+	if s.deadline > 0 && s.running.Load() == 0 {
 		s.send(fromChild{Op: opStart, ID: j.f.ID})
 	}
 }

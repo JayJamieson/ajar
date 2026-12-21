@@ -44,7 +44,10 @@
 //     sandbox with an error that matches ErrExited.
 //   - A Load or Call whose context or Limits.Deadline has ended, and whose
 //     child has not answered Grace later, is killed, so deadlines hold even
-//     when the VM is stuck in Go code. Run is not.
+//     when the VM is stuck in Go code. Run is not. Nor is a Load or Call
+//     made while Run is active, for its Limits.Deadline: it waits in the
+//     child for Run's current event, and only the child knows when its
+//     deadline starts. Its context still holds.
 //   - Context values do not reach the child. A context's cancellation and
 //     deadline do, and an error that a context caused carries the caller's
 //     own cause.
