@@ -4,6 +4,7 @@ package sandbox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -12,20 +13,38 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// request is one Sandbox method call queued for the owner goroutine.
+// method names the Sandbox method a request serves.
+type method string
+
+const (
+	methodLoad method = "Load"
+	methodCall method = "Call"
+	methodRun  method = "Run"
+)
+
+// request is one Sandbox method call queued for the owner goroutine. It
+// describes the call as data, so that one constructor serves the methods
+// and anything that rebuilds a call from its description.
 type request struct {
 	ctx  context.Context
-	run  func(ctx context.Context) error
+	m    method
+	name string // Load's entry or Call's function
+	args []json.RawMessage
+	out  json.RawMessage // Call's result
 	err  error
 	done chan struct{}
 }
 
-// do queues run for the owner goroutine and waits for it.
-func (s *sandbox) do(ctx context.Context, run func(ctx context.Context) error) error {
+func newRequest(ctx context.Context, m method, name string, args []json.RawMessage) *request {
+	return &request{ctx: ctx, m: m, name: name, args: args, done: make(chan struct{})}
+}
+
+// do queues r for the owner goroutine and waits for it.
+func (s *sandbox) do(r *request) error {
+	ctx := r.ctx
 	if err := s.state(); err != nil {
 		return err
 	}
-	r := &request{ctx: ctx, run: run, done: make(chan struct{})}
 	select {
 	case s.reqs <- r:
 	case <-s.closing:
@@ -75,7 +94,31 @@ func (s *sandbox) handle(r *request) {
 			r.err = s.poison(fmt.Errorf("panic: %v", p))
 		}
 	}()
-	r.err = r.run(r.ctx)
+	r.err = s.serve(r)
+}
+
+// serve runs r's method on the owner goroutine.
+func (s *sandbox) serve(r *request) error {
+	switch r.m {
+	case methodLoad:
+		ctx, cancel := s.callContext(r.ctx)
+		defer cancel()
+		return s.load(ctx, r.name)
+	case methodCall:
+		ctx, cancel := s.callContext(r.ctx)
+		defer cancel()
+		var err error
+		r.out, err = s.call(ctx, r.name, r.args)
+		return err
+	case methodRun:
+		if s.running {
+			return errors.New("sandbox: Run is already active")
+		}
+		ctx, cancel := s.runContext(r.ctx)
+		defer cancel()
+		return s.run(ctx)
+	}
+	panic("sandbox: unknown request method " + string(r.m))
 }
 
 // release drops everything the VM holds once the owner goroutine is done.

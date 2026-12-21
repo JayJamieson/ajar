@@ -219,32 +219,17 @@ func (s *sandbox) Close() error {
 }
 
 func (s *sandbox) Load(ctx context.Context, entry string) error {
-	return s.do(ctx, func(ctx context.Context) error {
-		ctx, cancel := s.callContext(ctx)
-		defer cancel()
-		return s.load(ctx, entry)
-	})
+	return s.do(newRequest(ctx, methodLoad, entry, nil))
 }
 
 func (s *sandbox) Call(ctx context.Context, fn string, args ...json.RawMessage) (json.RawMessage, error) {
-	var out json.RawMessage
-	err := s.do(ctx, func(ctx context.Context) error {
-		ctx, cancel := s.callContext(ctx)
-		defer cancel()
-		var err error
-		out, err = s.call(ctx, fn, args)
-		return err
-	})
-	return out, err
+	r := newRequest(ctx, methodCall, fn, args)
+	if err := s.do(r); err != nil {
+		return nil, err
+	}
+	return r.out, nil
 }
 
 func (s *sandbox) Run(ctx context.Context) error {
-	return s.do(ctx, func(ctx context.Context) error {
-		if s.running {
-			return errors.New("sandbox: Run is already active")
-		}
-		ctx, cancel := s.runContext(ctx)
-		defer cancel()
-		return s.run(ctx)
-	})
+	return s.do(newRequest(ctx, methodRun, "", nil))
 }
