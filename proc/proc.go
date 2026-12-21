@@ -54,8 +54,9 @@
 //   - Console records reach Options.Log with the child's times.
 //   - A request, or a result, whose JSON is over 64 MiB fails without
 //     reaching the other side, and the sandbox stays usable.
-//   - It costs a process: a few milliseconds to start, about 11 MiB, and a
-//     few times the latency of an in-process Call.
+//   - It costs a process. On linux/amd64 a small child took 9 to 17 ms to
+//     start, kept about 16 MiB resident, and answered a Call in about
+//     150 µs against 25 µs in-process.
 //
 // Memory limits need Linux. Elsewhere New fails when MemoryLimit is set.
 package proc
@@ -89,7 +90,7 @@ type Options struct {
 	// empty.
 	Name string
 	// MemoryLimit is how many bytes the child may map beyond what it had
-	// mapped when Main started (about 76 MiB on linux/amd64, measured as
+	// mapped when Main started (about 72 MiB for a small program on linux/amd64, measured as
 	// RLIMIT_DATA counts it). Going over kills the child. Zero means no
 	// limit.
 	MemoryLimit int64
