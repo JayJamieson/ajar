@@ -140,7 +140,7 @@ export function say(msg) { console.warn(msg); return msg; }
 `
 
 // writeScripts writes the tests' modules into a new directory.
-func writeScripts(t *testing.T) string {
+func writeScripts(t testing.TB) string {
 	return sbtest.WriteDir(t, map[string]string{
 		"main.js": mainJS,
 		"run.js": `
@@ -171,7 +171,7 @@ func newChild(t *testing.T, p params, opts proc.Options) sandbox.Sandbox {
 
 // childOptions sets Params from p, and Stderr to a buffer that is checked
 // for data races when the test ends.
-func childOptions(t *testing.T, p params, opts proc.Options) proc.Options {
+func childOptions(t testing.TB, p params, opts proc.Options) proc.Options {
 	t.Helper()
 	raw, err := json.Marshal(p)
 	if err != nil {
