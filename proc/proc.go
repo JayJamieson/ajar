@@ -54,7 +54,8 @@
 //   - The Config, its Clock, Rand and host modules live in the child. A fake
 //     clock in the parent cannot move the child's time, and a host function
 //     cannot reach the parent's state.
-//   - Console records reach Options.Log with the child's times.
+//   - Console records reach Options.Log with the child's times, and with
+//     the message and each attribute's text cut to 64 KiB.
 //   - A request, or a result, over 64 MiB fails without reaching the other
 //     side, and the sandbox stays usable. Arguments and results cross byte
 //     for byte, and a result costs the parent one copy.

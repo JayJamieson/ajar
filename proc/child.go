@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/JayJamieson/ajar/sandbox"
 )
@@ -87,7 +88,7 @@ func serveChild(build Builder) int {
 			cfg.Name = fmt.Sprintf("proc-%d", os.Getpid())
 		}
 		if cfg.Log == nil {
-			cfg.Log = slog.New(slog.NewJSONHandler(logFrames{s}, &slog.HandlerOptions{Level: ini.LogLevel}))
+			cfg.Log = slog.New(cutText{slog.NewJSONHandler(logFrames{s}, &slog.HandlerOptions{Level: ini.LogLevel})})
 		}
 		s.sb, err = sandbox.New(cfg)
 	}
@@ -299,4 +300,68 @@ type logFrames struct{ s *server }
 func (l logFrames) Write(p []byte) (int, error) {
 	l.s.send(fromChild{Op: opLog}, p)
 	return len(p), nil
+}
+
+// maxText is how much of a log message or attribute crosses from the child.
+// A script decides how long they are, and each costs the parent several
+// copies of itself as it is decoded and handled.
+const maxText = 64 << 10
+
+// cut returns s, cut to maxText bytes at a UTF-8 boundary with a note of how
+// much was cut.
+func cut(s string) string {
+	if len(s) <= maxText {
+		return s
+	}
+	i := maxText
+	for !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return fmt.Sprintf("%s… [%d bytes cut]", s[:i], len(s)-i)
+}
+
+// cutText cuts a record's message, and the text of its string and error
+// attributes, to maxText.
+type cutText struct{ slog.Handler }
+
+func (h cutText) Handle(ctx context.Context, r slog.Record) error {
+	c := slog.NewRecord(r.Time, r.Level, cut(r.Message), r.PC)
+	r.Attrs(func(a slog.Attr) bool {
+		c.AddAttrs(cutAttr(a))
+		return true
+	})
+	return h.Handler.Handle(ctx, c)
+}
+
+func (h cutText) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return cutText{h.Handler.WithAttrs(cutAttrs(attrs))}
+}
+
+func (h cutText) WithGroup(name string) slog.Handler {
+	return cutText{h.Handler.WithGroup(name)}
+}
+
+func cutAttr(a slog.Attr) slog.Attr {
+	v := a.Value.Resolve()
+	switch v.Kind() {
+	case slog.KindString:
+		v = slog.StringValue(cut(v.String()))
+	case slog.KindGroup:
+		v = slog.GroupValue(cutAttrs(v.Group())...)
+	case slog.KindAny:
+		if err, ok := v.Any().(error); ok {
+			if text := err.Error(); len(text) > maxText {
+				v = slog.StringValue(cut(text))
+			}
+		}
+	}
+	return slog.Attr{Key: a.Key, Value: v}
+}
+
+func cutAttrs(attrs []slog.Attr) []slog.Attr {
+	out := make([]slog.Attr, len(attrs))
+	for i, a := range attrs {
+		out[i] = cutAttr(a)
+	}
+	return out
 }

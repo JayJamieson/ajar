@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/internal/sbtest"
@@ -448,4 +449,39 @@ func peakHeapGrowth(t *testing.T, f func()) int64 {
 		f()
 	}()
 	return int64(peak) - int64(before)
+}
+
+// A console line, or a log attribute such as an uncaught error's stack,
+// reaches Options.Log cut to 64 KiB at a character boundary.
+func TestLongLogTextIsCut(t *testing.T) {
+	leakcheck.Check(t)
+	var buf syncBuffer
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	dir := sbtest.WriteDir(t, map[string]string{"cut.js": `
+		export function say(n) { console.warn("x" + "é".repeat(n)); }
+		export function later(n) { setTimeout(() => { throw new Error("x" + "é".repeat(n)); }, 0); }
+	`})
+	sb := newChild(t, params{Dir: dir}, proc.Options{Log: log})
+	sbtest.Load(t, sb, "cut.js")
+	sbtest.Call(t, sb, "say", 100_000)
+	sbtest.Call(t, sb, "later", 100_000)
+	if err := sb.Run(sbtest.Context(t)); err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for line := range strings.Lines(buf.String()) {
+		var rec struct{ Msg, Error string }
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatal(err)
+		}
+		texts = append(texts, rec.Msg, rec.Error)
+	}
+	if len(texts) != 4 {
+		t.Fatalf("records:\n%s", &buf)
+	}
+	for _, text := range []string{texts[0], texts[3]} {
+		if strings.ContainsRune(text, utf8.RuneError) || !strings.Contains(text, "éé") || !strings.HasSuffix(text, " bytes cut]") || len(text) > 64<<10+32 {
+			t.Errorf("text of %d bytes, ending %q: want at most 64 KiB of it, cut between characters", len(text), text[max(0, len(text)-40):])
+		}
+	}
 }
