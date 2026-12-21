@@ -184,10 +184,13 @@ func TestReplayRefusesUnreplayableInstallers(t *testing.T) {
 	leakcheck.Check(t)
 	cfg := sandbox.Config{Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`export {};`)}})}
 	journal := record(t, cfg, func(sb sandbox.Sandbox) { mustLoad(t, sb, "main.js") })
-	cfg.Globals = []sandbox.Installer{gostd.Install(gostd.Options{})}
-	_, err := sandbox.Replay(testContext(t), cfg, bytes.NewReader(journal))
-	if err == nil || !strings.Contains(err.Error(), "Go-side state") {
-		t.Errorf("Replay with gostd = %v; want gostd's reason", err)
+	nested := sandbox.InstallerFunc(func(h sandbox.Host) error { return gostd.Install(gostd.Options{}).Install(h) })
+	for name, g := range map[string]sandbox.Installer{"direct": gostd.Install(gostd.Options{}), "nested": nested} {
+		cfg.Globals = []sandbox.Installer{g}
+		_, err := sandbox.Replay(testContext(t), cfg, bytes.NewReader(journal))
+		if err == nil || !strings.Contains(err.Error(), "Globals[0] cannot be replayed") || !strings.Contains(err.Error(), "Go-side state") {
+			t.Errorf("Replay with gostd %s = %v; want Globals[0] refused with gostd's reason", name, err)
+		}
 	}
 }
 

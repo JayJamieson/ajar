@@ -69,8 +69,8 @@ type Limits struct {
 }
 
 // Install returns an installer that defines "ajar:go" and "ajar:go/granted".
-// It implements sandbox.Unreplayable, so a sandbox with a Config.Journal
-// refuses it.
+// It calls Host.Unreplayable, so a sandbox with a Config.Journal, or one
+// that sandbox.Replay runs, refuses it, also when another installer runs it.
 func Install(opts Options) sandbox.Installer { return installer{opts} }
 
 type installer struct{ opts Options }
@@ -80,10 +80,6 @@ func (i installer) Install(h sandbox.Host) error {
 		return fmt.Errorf("gostd: %w", err)
 	}
 	return nil
-}
-
-func (installer) Unreplayable() string {
-	return "gostd's synchronous methods, such as unlock and tryRecv, read Go-side state that its goroutines change, which a replay does not run"
 }
 
 //go:embed shim.js
@@ -141,6 +137,7 @@ var (
 )
 
 func install(h sandbox.Host, opts Options) error {
+	h.Unreplayable("gostd's synchronous methods, such as unlock and tryRecv, read Go-side state that its goroutines change, which a replay does not run")
 	ctx := context.Background()
 	vm := h.VM()
 	st := &state{h: h, vm: vm, clock: h.Clock(), limits: opts.Limits, live: map[*handle]struct{}{}}

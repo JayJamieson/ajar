@@ -131,22 +131,6 @@ type event struct {
 	Bad    string          `json:"bad,omitempty"`
 }
 
-// Unreplayable is implemented by an installer whose natives read state that a
-// journal cannot capture, such as Go-side state that its Host.Go work also
-// changes. New refuses it in a Config with a Journal, and Replay refuses it.
-type Unreplayable interface {
-	Unreplayable() string // why, for the error
-}
-
-func checkReplayable(globals []Installer) error {
-	for i, g := range globals {
-		if u, ok := g.(Unreplayable); ok {
-			return fmt.Errorf("sandbox: Globals[%d] cannot be recorded: %s", i, u.Unreplayable())
-		}
-	}
-	return nil
-}
-
 // recorder writes a journal. The owner goroutine is its only intended
 // writer; the mutex keeps the stream whole if Go work breaks the rule and
 // reads Host.Clock or Host.Rand, so that Replay reports a divergence rather

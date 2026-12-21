@@ -77,9 +77,6 @@ func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := checkReplayable(cfg.Globals); err != nil {
-		return nil, err
-	}
 	if cfg.Name == "" {
 		cfg.Name = hdr.Name
 	}

@@ -51,8 +51,8 @@ type Config struct {
 	// goroutine writes it, and flushes it after each request. Recording does
 	// not change what the sandbox does, except that clock readings carry no
 	// monotonic reading. In a recorded sandbox only the owner goroutine may
-	// read Host.Clock and Host.Rand: Go work must not. New refuses an
-	// installer that implements Unreplayable. Close returns the first error
+	// read Host.Clock and Host.Rand: Go work must not. New fails if an
+	// installer calls Host.Unreplayable. Close returns the first error
 	// writing the journal.
 	Journal io.Writer
 }
@@ -167,9 +167,6 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 	if rep != nil {
 		s.rep, rep.s = rep, s
 	} else if cfg.Journal != nil {
-		if err := checkReplayable(cfg.Globals); err != nil {
-			return nil, err
-		}
 		s.rec = newRecorder(cfg.Journal)
 		s.cfg.Clock = recClock{cfg.Clock, s.rec}
 		s.cfg.Rand = recRand{cfg.Rand, randSource(cfg.Rand), s.rec}
@@ -241,6 +238,7 @@ type sandbox struct {
 	cleanups    []func()
 	rec         *recorder // Config.Journal is set
 	rep         *replayer // the sandbox is replaying a journal
+	refusal     string    // why, if an installer called Host.Unreplayable while recording or replaying
 }
 
 func (s *sandbox) Poisoned() bool { return s.poisonErr.Load() != nil }

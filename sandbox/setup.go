@@ -39,7 +39,15 @@ func (s *sandbox) setup() (err error) {
 
 	h := host{s}
 	for i, g := range s.cfg.Globals {
-		if err := g.Install(h); err != nil {
+		err := g.Install(h)
+		if s.refusal != "" {
+			verb := "recorded"
+			if s.rep != nil {
+				verb = "replayed"
+			}
+			return fmt.Errorf("sandbox: Globals[%d] cannot be %s: %s", i, verb, s.refusal)
+		}
+		if err != nil {
 			return fmt.Errorf("sandbox: Globals[%d]: %w", i, err)
 		}
 	}

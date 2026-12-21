@@ -88,6 +88,13 @@ type Host interface {
 	// Config.Journal records it, and Replay checks that the replayed run
 	// reports the same effect at the same point. Otherwise it does nothing.
 	Effect(name, data string)
+	// Unreplayable declares that the calling installer's natives read state
+	// a journal cannot capture, such as Go-side state that its Host.Go work
+	// also changes. Call it from Install. In a sandbox with a Config.Journal,
+	// or one that Replay runs, the sandbox fails to start with reason once
+	// the installer in Config.Globals that made the call, directly or
+	// through installers it runs, returns. Otherwise it does nothing.
+	Unreplayable(reason string)
 }
 
 // host implements Host for one sandbox.
@@ -117,3 +124,8 @@ func (h host) GoWait(work func(ctx context.Context) (any, error), blocked func()
 }
 func (h host) Cleanup(f func())         { h.s.cleanups = append(h.s.cleanups, f) }
 func (h host) Effect(name, data string) { h.s.effect(name, data) }
+func (h host) Unreplayable(reason string) {
+	if (h.s.rec != nil || h.s.rep != nil) && h.s.refusal == "" {
+		h.s.refusal = reason
+	}
+}
