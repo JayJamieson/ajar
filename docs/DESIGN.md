@@ -127,6 +127,9 @@ type Host interface {
     // through the completions channel. work's ctx ends on Close or poisoning.
     // A panic in work poisons the sandbox, as a panic in a host function does.
     Go(work func(ctx context.Context) (any, error)) ekuma.Value
+    // GoWait is Go for work that only this sandbox's JavaScript can let finish;
+    // blocked reports whether it is stuck, so a self-deadlock is ErrStalled.
+    GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value
     // Cleanup runs f once on the owner goroutine when the sandbox is closed or
     // poisoned, before Close (or the poisoning call) returns, newest first.
     Cleanup(f func())
@@ -209,6 +212,7 @@ The behaviour that makes this safe:
 - **`select` is one Go `select`.** Racing two `recv()` promises would let the loser still consume a message, so selecting is a single operation.
 - **Handles are scoped.** A handle from another sandbox is rejected; sharing happens only through `Grant` on the Go side.
 - **Everything is limited.** Handle count, element count and bytes of the primitives a sandbox allocates are charged against `Limits`, and exceeding them throws into JavaScript. Granted primitives are not charged, because Go owns their contents.
+- **A self-deadlock is `ErrStalled`.** A `Call` that awaits a lock, permits, a `WaitGroup`, a `Once` or a context that only its own sandbox could release returns `ErrStalled` at once, and `Run` returns. Waits on granted primitives, or with a context Go or a timeout can cancel, are never counted. Waits on channels are not detected and wait until the deadline, because a goroutine that has just received from a Go channel cannot be told from one still blocked.
 - **Un-awaited operations run concurrently.** Two `send` calls that are not awaited are two goroutines, so they may arrive in either order, as in Go. Awaiting each keeps the order.
 - **Ended sandboxes give back WaitGroup adds.** A sandbox's unmatched `add` counts are taken off when it ends, and as many later `Done` calls pass without effect, so a Go worker that finishes the handed-off work does not panic.
 
@@ -246,7 +250,7 @@ The interfaces above leave these behaviours open. Each is a decision for v1, and
 | Area | Decision |
 | --- | --- |
 | Go errors in JS | A host function’s error rejects its promise with `HostError`, a subclass of `Error` exported by `ajar:host`, with `message` and `code`. If the Go error, or one it wraps (found with `errors.As`), has a `Code() string` method, `code` is that and `message` is the error’s full text. Otherwise `code` is `ERR_HOST` and `message` is “host function failed”, so internal details stay in Go. Go stack traces and cause objects never reach JavaScript. |
-| JS errors in Go | `Call` returns `*sandbox.ScriptError` with `Name`, `Message` and `Stack`. `errors.Is` works for `ErrDeadline`, `ErrPoisoned`, `ErrClosed` and `ErrStalled`. `ErrStalled` means a `Call` or `Load` is awaiting a promise that nothing pending (no timer, no Go operation) can settle; the sandbox stays usable. |
+| JS errors in Go | `Call` returns `*sandbox.ScriptError` with `Name`, `Message` and `Stack`. `errors.Is` works for `ErrDeadline`, `ErrPoisoned`, `ErrClosed` and `ErrStalled`. `ErrStalled` means a `Call` or `Load` is awaiting a promise that nothing pending can settle: no timer, and no Go operation except `Host.GoWait` work that only the sandbox's own JavaScript could end, such as a wait on a lock it holds. The sandbox stays usable. |
 | Numbers over the bridge | Numbers within 2^53 cross as JSON numbers. `BigInt` crosses as a decimal string and decodes into any Go integer field and `*big.Int`. Go encodes every 64-bit integer kind (`int`, `int64`, `uint`, `uint64`, `uintptr`) and `*big.Int` beyond ±(2^53−1) as a decimal string. |
 | Other types over the bridge | `undefined` and functions are omitted inside objects and become `null` at the top level. `Date` is an RFC 3339 string and decodes into `time.Time`. `Map`, `Set`, symbols and cyclic values throw `TypeError`. `[]byte` is a base64 string in v1. |
 | Return values | `Call` returns the JSON of the settled value, and `undefined` becomes `null`. A rejected promise returns a `ScriptError`. `sandbox.Args(v...)` marshals Go values into arguments. |
