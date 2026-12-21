@@ -9,6 +9,7 @@ package proc_test
 
 import (
 	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -62,6 +63,9 @@ func TestDemoHungryChildIsKilled(t *testing.T) {
 		})
 	}
 
+	// Live heap, after a collection, so garbage an earlier test left does
+	// not count against this one.
+	runtime.GC()
 	before := heapBytes()
 	start := time.Now()
 	_, err := hungry.Call(ctx, "hungry")
@@ -79,6 +83,7 @@ func TestDemoHungryChildIsKilled(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	close(stop)
 	wg.Wait()
+	runtime.GC()
 	grew := int64(heapBytes()) - int64(before)
 	t.Logf("meanwhile the other child served %d calls (%d after the kill) and the in-process sandbox %d (%d after); %d and %d failed; the parent's heap grew by %d KiB",
 		served[0], servedAfter[0], served[1], servedAfter[1], failed[0], failed[1], grew>>10)
