@@ -44,6 +44,7 @@ type options struct {
 	modules    []*host.Module
 	grant      map[string]any
 	interrupts <-chan os.Signal
+	stdin      io.Reader
 }
 
 // WithModules adds host modules to every sandbox the CLI creates, and their
@@ -59,14 +60,21 @@ func WithGrants(grant map[string]any) Option {
 	return func(o *options) { o.grant = grant }
 }
 
-// withInterrupts gives Run the process's interrupts. The first one cancels
-// the command.
+// withInterrupts gives Run the process's interrupts. The first one cancels a
+// command, except in ajar repl, which takes each one to stop an evaluation or
+// clear its input.
 func withInterrupts(ch <-chan os.Signal) Option {
 	return func(o *options) { o.interrupts = ch }
 }
 
+// withStdin sets the input of ajar repl, which is os.Stdin by default.
+func withStdin(r io.Reader) Option {
+	return func(o *options) { o.stdin = r }
+}
+
 // Main runs the command line in os.Args and exits with its status. An
-// interrupt cancels the running command.
+// interrupt cancels the running command, and in ajar repl it stops the
+// current evaluation.
 func Main(opts ...Option) {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
@@ -86,6 +94,7 @@ Commands:
   check                        parse the entry and test files and resolve their imports
   types [-o dir]               write .d.ts files for the globals and modules (default dir: types)
   test                         run the test files with a fake clock
+  repl                         evaluate JavaScript interactively; Ctrl-C stops an evaluation, Ctrl-D exits
 
 -C dir works in dir instead of the working directory. init creates dir if it is missing.
 `
@@ -115,7 +124,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 		return 1
 	}
 	cmd, rest := fl.Arg(0), fl.Args()[1:]
-	if o.interrupts != nil {
+	if o.interrupts != nil && cmd != "repl" {
 		var stop func()
 		ctx, stop = cancelOnInterrupt(ctx, o.interrupts)
 		defer stop()
@@ -134,6 +143,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 		return c.types(rest)
 	case "test":
 		return c.test(rest)
+	case "repl":
+		return c.repl(rest)
 	}
 	fmt.Fprintf(stderr, "ajar: unknown command %q\n\n", cmd)
 	fl.Usage()
