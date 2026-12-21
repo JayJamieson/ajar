@@ -30,6 +30,11 @@ func TestBudget(t *testing.T) {
 	if e, ok := errors.AsType[*limits.Error](b.Bridge(1)); !ok || e.Code() != "ERR_LIMIT_BRIDGE_BYTES" {
 		t.Fatal("bytes over the limit passed")
 	}
+
+	refund := limits.NewBudget(limits.Call{MaxBridgeBytes: 10})
+	if refund.Bridge(50) == nil || refund.Bridge(10) != nil {
+		t.Fatal("a refused charge was kept")
+	}
 }
 
 func TestNilAndUnlimitedBudgets(t *testing.T) {

@@ -42,25 +42,27 @@ func FromContext(ctx context.Context) *Budget {
 	return b
 }
 
-// HostCall charges one host-function call. It returns an *Error once the
-// calls exceed MaxHostCalls.
+// HostCall charges one host-function call. It returns an *Error, and charges
+// nothing, if the call would exceed MaxHostCalls.
 func (b *Budget) HostCall() error {
 	if b == nil || b.limits.MaxHostCalls <= 0 {
 		return nil
 	}
 	if n := b.hostCalls.Add(1); n > int64(b.limits.MaxHostCalls) {
+		b.hostCalls.Add(-1) // a refused call is not charged
 		return &Error{Limit: HostCalls, Max: int64(b.limits.MaxHostCalls)}
 	}
 	return nil
 }
 
-// Bridge charges n bytes of JSON crossing the bridge. It returns an *Error
-// once the bytes exceed MaxBridgeBytes.
+// Bridge charges n bytes of JSON crossing the bridge. It returns an *Error,
+// and charges nothing, if the bytes would exceed MaxBridgeBytes.
 func (b *Budget) Bridge(n int) error {
 	if b == nil || b.limits.MaxBridgeBytes <= 0 {
 		return nil
 	}
 	if total := b.bridgeBytes.Add(int64(n)); total > int64(b.limits.MaxBridgeBytes) {
+		b.bridgeBytes.Add(-int64(n)) // refused bytes are not charged
 		return &Error{Limit: BridgeBytes, Max: int64(b.limits.MaxBridgeBytes)}
 	}
 	return nil
