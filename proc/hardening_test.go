@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: MIT
+
+//go:build linux
+
+package proc_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/JayJamieson/ajar/internal/leakcheck"
+	"github.com/JayJamieson/ajar/internal/sbtest"
+	"github.com/JayJamieson/ajar/proc"
+	"github.com/JayJamieson/ajar/sandbox"
+)
+
+func TestOversizedFrameKillsTheChild(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newChild(t, params{Dir: writeScripts(t), Corrupt: true}, proc.Options{})
+	sbtest.Load(t, sb, "main.js")
+	pid := pidOf(t, sb)
+	before := heapBytes()
+	_, err := sb.Call(sbtest.Context(t), "corruptPipe")
+	if !errors.Is(err, sandbox.ErrPoisoned) || !errors.Is(err, proc.ErrExited) || !strings.Contains(err.Error(), "4294967295 bytes is over the limit") {
+		t.Fatalf("err = %v, want a protocol error that poisons", err)
+	}
+	if !sb.Poisoned() {
+		t.Fatal("not poisoned")
+	}
+	if grew := int64(heapBytes()) - int64(before); grew > 16<<20 {
+		t.Errorf("the parent's heap grew by %d bytes", grew)
+	}
+	waitGone(t, pid, time.Second)
+}
+
+func TestUnansweredCallIsKilledAtGrace(t *testing.T) {
+	const grace = 200 * time.Millisecond
+	mine := errors.New("the caller gave up")
+	for _, tc := range []struct {
+		name     string
+		deadline time.Duration // Limits.Deadline
+		ctx      func() (context.Context, context.CancelFunc)
+		want     error
+	}{
+		{"context deadline", 0, func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 100*time.Millisecond)
+		}, sandbox.ErrDeadline},
+		{"cancelled context", 0, func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			t := time.AfterFunc(100*time.Millisecond, func() { cancel(mine) })
+			return ctx, func() { t.Stop(); cancel(nil) }
+		}, mine},
+		{"Limits.Deadline", 100 * time.Millisecond, func() (context.Context, context.CancelFunc) {
+			return context.WithCancel(context.Background())
+		}, sandbox.ErrDeadline},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leakcheck.Check(t)
+			sb := newChild(t, params{Dir: writeScripts(t), Deadline: tc.deadline}, proc.Options{Grace: grace})
+			sbtest.Load(t, sb, "main.js")
+			pid := pidOf(t, sb)
+			ctx, cancel := tc.ctx()
+			defer cancel()
+			start := time.Now()
+			_, err := sb.Call(ctx, "blockVM")
+			took := time.Since(start)
+			t.Logf("%v after %v", err, took)
+			if !errors.Is(err, tc.want) || !errors.Is(err, sandbox.ErrPoisoned) || !errors.Is(err, proc.ErrExited) || errors.Is(err, proc.ErrMemoryLimit) {
+				t.Fatalf("err = %v, want %v, ErrPoisoned and ErrExited", err, tc.want)
+			}
+			if !strings.Contains(err.Error(), "did not stop within 200ms and was killed") {
+				t.Errorf("err = %v, want it to say the child was killed", err)
+			}
+			if took < 300*time.Millisecond || took > 3*time.Second {
+				t.Errorf("killed after %v, want about 100ms + Grace", took)
+			}
+			if _, again := sb.Call(sbtest.Context(t), "count"); again == nil || again.Error() != err.Error() {
+				t.Errorf("a later call returned %v, want %v", again, err)
+			}
+			waitGone(t, pid, time.Second)
+		})
+	}
+}
+
+// A request whose context ends while it waits behind a stuck one returns at
+// once, unpoisoned, as it does in-process.
+func TestQueuedRequestEndsWithoutWaiting(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{Grace: 200 * time.Millisecond})
+	sbtest.Load(t, sb, "main.js")
+	stuck, cancelStuck := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelStuck()
+	stuckErr := make(chan error, 1)
+	go func() {
+		_, err := sb.Call(stuck, "blockVM")
+		stuckErr <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := sb.Call(ctx, "count"); err != context.DeadlineExceeded {
+		t.Fatalf("queued call: err = %v, want context.DeadlineExceeded itself", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("the queued call returned after %v", took)
+	}
+	if sb.Poisoned() {
+		t.Fatal("a queued call's context poisoned the sandbox")
+	}
+	cancelStuck()
+	if err := <-stuckErr; !errors.Is(err, proc.ErrExited) {
+		t.Fatalf("stuck call: err = %v, want ErrExited", err)
+	}
+}
+
+func TestChildThatExits(t *testing.T) {
+	dir := writeScripts(t)
+	t.Run("in the Builder", func(t *testing.T) {
+		leakcheck.Check(t)
+		_, err := proc.New(sbtest.Context(t), childOptions(t, params{Dir: dir, Exit: 3}, proc.Options{}))
+		if !errors.Is(err, proc.ErrExited) || errors.Is(err, proc.ErrMemoryLimit) || !strings.Contains(err.Error(), "exit status 3") || !strings.Contains(err.Error(), "while it was building its sandbox") {
+			t.Fatalf("err = %v, want ErrExited with its status", err)
+		}
+	})
+	t.Run("Builder error", func(t *testing.T) {
+		leakcheck.Check(t)
+		_, err := proc.New(sbtest.Context(t), childOptions(t, params{Dir: dir, Fail: "no such tenant"}, proc.Options{}))
+		if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, proc.ErrExited) || !strings.Contains(err.Error(), "no such tenant") {
+			t.Fatalf("err = %v, want the Builder's error", err)
+		}
+	})
+	t.Run("during a call", func(t *testing.T) {
+		leakcheck.Check(t)
+		sb := newChild(t, params{Dir: dir}, proc.Options{})
+		sbtest.Load(t, sb, "main.js")
+		pid := pidOf(t, sb)
+		_, err := sb.Call(sbtest.Context(t), "exitNow", sbtest.Args(t, 3)...)
+		if !errors.Is(err, proc.ErrExited) || !errors.Is(err, sandbox.ErrPoisoned) || errors.Is(err, proc.ErrMemoryLimit) || err.Error() != "sandbox: poisoned: proc: child process exited (exit status 3)" {
+			t.Fatalf("err = %v, want ErrExited and ErrPoisoned", err)
+		}
+		if _, again := sb.Call(sbtest.Context(t), "count"); again == nil || again.Error() != err.Error() {
+			t.Errorf("a later call returned %v, want %v", again, err)
+		}
+		waitGone(t, pid, time.Second)
+	})
+	t.Run("killed from outside", func(t *testing.T) {
+		leakcheck.Check(t)
+		sb := newChild(t, params{Dir: dir}, proc.Options{})
+		sbtest.Load(t, sb, "main.js")
+		syscall.Kill(pidOf(t, sb), syscall.SIGKILL)
+		deadline := time.Now().Add(time.Second)
+		for !sb.Poisoned() && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		_, err := sb.Call(sbtest.Context(t), "count")
+		if !sb.Poisoned() || !errors.Is(err, proc.ErrExited) || !strings.Contains(err.Error(), "signal: killed") {
+			t.Fatalf("Poisoned() = %v, err = %v; want ErrExited without waiting for a call", sb.Poisoned(), err)
+		}
+	})
+}
+
+// noMain is a program that forgot proc.Main: it asks for a child sandbox,
+// whose copy of the program asks for one too. It prints New's error on
+// stdout, which in the copy is the parent's Options.Stderr.
+func noMain() int {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	sb, err := proc.New(ctx, proc.Options{Stderr: os.Stderr})
+	if err != nil {
+		fmt.Printf("process %d: ErrExited=%v: %v\n", os.Getpid(), errors.Is(err, proc.ErrExited), err)
+		return 1
+	}
+	sb.Close()
+	return 0
+}
+
+func TestProgramWithoutMain(t *testing.T) {
+	leakcheck.Check(t)
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), roleEnv+"=nomain")
+	var stdout, stderr syncBuffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	start := time.Now()
+	cmd.Run()
+	t.Logf("took %v\nstdout: %s\nstderr: %s", time.Since(start), &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "ErrExited=true: proc: child process exited (exit status 1), before it called proc.Main; the program must call proc.Main first") {
+		t.Errorf("New's error in the program does not name proc.Main")
+	}
+	if n := strings.Count(stderr.String(), "ErrExited=false: proc: New was called in a child process that did not call proc.Main"); n != 1 {
+		t.Errorf("the child refused New %d times, want once: no fork loop", n)
+	}
+}
+
+// orphaner starts a child, prints its process id, and waits to be killed.
+func orphaner() int {
+	ctx := context.Background()
+	raw, _ := json.Marshal(params{Dir: os.Getenv("PROC_TEST_DIR")})
+	sb, err := proc.New(ctx, proc.Options{Params: raw, Grace: 200 * time.Millisecond, Stderr: os.Stderr})
+	if err == nil {
+		err = sb.Load(ctx, "main.js")
+	}
+	var out json.RawMessage
+	if err == nil {
+		out, err = sb.Call(ctx, "getPid")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if os.Getenv("PROC_TEST_BLOCK") != "" {
+		go sb.Call(ctx, "blockVM")
+		time.Sleep(100 * time.Millisecond)
+	}
+	fmt.Println(string(out))
+	time.Sleep(time.Hour)
+	return 0
+}
+
+func TestParentDeathLeavesNoChild(t *testing.T) {
+	dir := writeScripts(t)
+	for _, block := range []string{"", "1"} {
+		t.Run("VM stuck="+strconv.FormatBool(block != ""), func(t *testing.T) {
+			leakcheck.Check(t)
+			cmd := exec.Command(os.Args[0])
+			cmd.Env = append(os.Environ(), roleEnv+"=orphaner", "PROC_TEST_DIR="+dir, "PROC_TEST_BLOCK="+block)
+			var stderr syncBuffer
+			cmd.Stderr = &stderr
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			line, err := bufio.NewReader(stdout).ReadString('\n')
+			pid, perr := strconv.Atoi(strings.TrimSpace(line))
+			if err != nil || perr != nil {
+				cmd.Process.Kill()
+				cmd.Wait()
+				t.Fatalf("reading the child's pid: %v %v\n%s", err, perr, &stderr)
+			}
+			if gone(pid) {
+				t.Fatalf("child %d is not running before its parent dies", pid)
+			}
+			killed := time.Now()
+			cmd.Process.Kill()
+			cmd.Wait()
+			waitGone(t, pid, 5*time.Second)
+			t.Logf("child %d gone %v after its parent was killed", pid, time.Since(killed))
+		})
+	}
+}
+
+func TestConsoleReachesTheParentLog(t *testing.T) {
+	leakcheck.Check(t)
+	var buf syncBuffer
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{Log: log, Name: "acme"})
+	sbtest.Load(t, sb, "main.js")
+	sbtest.Call(t, sb, "say", "hello from the child")
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(buf.String()), &rec); err != nil {
+		t.Fatalf("log: %v\n%s", err, &buf)
+	}
+	if rec["level"] != "WARN" || rec["msg"] != "hello from the child" || rec["sandbox"] != "acme" || rec["time"] == nil {
+		t.Fatalf("record = %v", rec)
+	}
+}
+
+func TestFrameLimit(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{})
+	sbtest.Load(t, sb, "main.js")
+	ctx := sbtest.Context(t)
+	huge := make(json.RawMessage, 64<<20+2)
+	for i := range huge {
+		huge[i] = 'x'
+	}
+	huge[0], huge[len(huge)-1] = '"', '"'
+	if _, err := sb.Call(ctx, "echo", huge); err == nil || !strings.Contains(err.Error(), "over the frame limit") {
+		t.Fatalf("a 64 MiB argument: err = %v, want the frame limit", err)
+	}
+	if _, err := sb.Call(ctx, "big", sbtest.Args(t, 64<<20)...); err == nil || !strings.Contains(err.Error(), "too big to return") {
+		t.Fatalf("a 64 MiB result: err = %v, want the frame limit", err)
+	}
+	if sb.Poisoned() {
+		t.Fatal("the frame limit poisoned the sandbox")
+	}
+	if got := sbtest.Call(t, sb, "echo", 1); got != "[1]" {
+		t.Fatalf("echo(1) afterwards = %s", got)
+	}
+}
+
+func TestOptionsRefused(t *testing.T) {
+	leakcheck.Check(t)
+	for _, opts := range []proc.Options{
+		{MemoryLimit: -1},
+		{Grace: -time.Second},
+		{Params: json.RawMessage("{not json")},
+	} {
+		if sb, err := proc.New(sbtest.Context(t), opts); err == nil {
+			sb.Close()
+			t.Errorf("New(%+v) succeeded", opts)
+		}
+	}
+}

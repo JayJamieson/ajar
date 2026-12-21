@@ -31,7 +31,18 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
+// roleEnv gives a copy of the test binary that a test started itself, not
+// through proc.New, a part to play in a hardening test.
+const roleEnv = "PROC_TEST_ROLE"
+
 func TestMain(m *testing.M) {
+	switch os.Getenv(roleEnv) {
+	case "nomain":
+		os.Exit(noMain())
+	case "orphaner":
+		proc.Main(build)
+		os.Exit(orphaner())
+	}
 	// In a child this serves the sandbox and exits; here it returns.
 	proc.Main(build)
 	// A race-enabled child sleeps a second as it exits, to let racing
