@@ -90,7 +90,8 @@ type Builder func(params json.RawMessage) (sandbox.Config, error)
 
 // Options configures a child-process sandbox.
 type Options struct {
-	// Params is passed to the child's Builder. It must be JSON, or nil.
+	// Params is passed to the child's Builder. It must be JSON, or nil. It
+	// counts against MemoryLimit.
 	Params json.RawMessage
 	// Name is the child sandbox's Config.Name when the Builder leaves it
 	// empty.

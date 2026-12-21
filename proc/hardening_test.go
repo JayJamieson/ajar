@@ -554,3 +554,25 @@ func TestPoisonedRecordNamesTheCause(t *testing.T) {
 		})
 	}
 }
+
+// Params count against MemoryLimit: the child sets its limit before it
+// reads them. The Builder ignores the padding.
+func TestParamsCountAgainstTheMemoryLimit(t *testing.T) {
+	leakcheck.Check(t)
+	raw, err := json.Marshal(struct {
+		Dir     string
+		Padding string
+	}{writeScripts(t), strings.Repeat("x", 60<<20)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	sb, err := proc.New(sbtest.Context(t), proc.Options{Params: raw, MemoryLimit: 48 << 20})
+	if err == nil {
+		sb.Close()
+	}
+	t.Logf("after %v: %.200v", time.Since(start), err)
+	if !errors.Is(err, proc.ErrMemoryLimit) {
+		t.Errorf("New with 60 MiB of Params and a 48 MiB limit: err = %.200v, want ErrMemoryLimit", err)
+	}
+}

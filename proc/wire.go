@@ -315,34 +315,60 @@ func (f frame) writeTo(w io.Writer) error {
 }
 
 // readFrame reads one frame into v and returns its payload, or nil if it has
-// none. It refuses a frame over maxFrame before it allocates it, and
-// allocates it once: the payload shares that allocation.
+// none. It refuses a frame over maxFrame before it allocates any of it, and
+// allocates the payload once.
 func readFrame(r io.Reader, v any) ([]byte, error) {
+	m, err := readHead(r, v)
+	if err != nil {
+		return nil, err
+	}
+	return readPayload(r, m)
+}
+
+// readHead reads a frame's lengths and JSON into v, and returns the length
+// of the payload that follows.
+func readHead(r io.Reader, v any) (int, error) {
 	var h [8]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return nil, err
+		return 0, err
 	}
 	n, m := uint64(binary.BigEndian.Uint32(h[:4])), uint64(binary.BigEndian.Uint32(h[4:]))
 	if n > maxFrame {
-		return nil, fmt.Errorf("%w: %d bytes is over the limit of %d", errBadFrame, n, maxFrame)
+		return 0, fmt.Errorf("%w: %d bytes is over the limit of %d", errBadFrame, n, maxFrame)
 	}
 	if n+m > maxFrame {
-		return nil, fmt.Errorf("%w: %d bytes is over the limit of %d", errBadFrame, n+m, maxFrame)
+		return 0, fmt.Errorf("%w: %d bytes is over the limit of %d", errBadFrame, n+m, maxFrame)
 	}
-	b := make([]byte, n+m)
-	if _, err := io.ReadFull(r, b); err != nil {
-		if err == io.EOF {
-			err = io.ErrUnexpectedEOF
-		}
-		return nil, err
+	b := make([]byte, n)
+	if err := readFull(r, b); err != nil {
+		return 0, err
 	}
-	if err := json.Unmarshal(b[:n], v); err != nil {
-		return nil, fmt.Errorf("%w: %v", errBadFrame, err)
+	if err := json.Unmarshal(b, v); err != nil {
+		return 0, fmt.Errorf("%w: %v", errBadFrame, err)
 	}
+	return int(m), nil
+}
+
+// readPayload reads the m bytes of payload that follow a frame's JSON.
+func readPayload(r io.Reader, m int) ([]byte, error) {
 	if m == 0 {
 		return nil, nil
 	}
-	return b[n : n+m : n+m], nil
+	b := make([]byte, m)
+	if err := readFull(r, b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// readFull reads the rest of a frame, whose end is never a clean end of
+// file.
+func readFull(r io.Reader, b []byte) error {
+	_, err := io.ReadFull(r, b)
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	return err
 }
 
 // errBadFrame matches the errors of a frame that breaks the protocol: one

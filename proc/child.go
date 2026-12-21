@@ -52,7 +52,7 @@ func serveChild(build Builder) int {
 	isolate()
 	in, out := os.NewFile(3, "proc requests"), os.NewFile(4, "proc replies")
 	var ini toChild
-	params, err := readFrame(in, &ini)
+	n, err := readHead(in, &ini)
 	if err != nil || ini.Op != opInit {
 		fmt.Fprintf(os.Stderr, "proc: %s is set, but no init frame came on fd 3 (%v); only proc.New should start this program with it\n", childEnv, err)
 		return 2
@@ -63,9 +63,14 @@ func serveChild(build Builder) int {
 	if grace <= 0 {
 		grace = time.Second
 	}
+	// Params count against the limit, so it is set before they are read.
 	if err := applyMemoryLimit(ini.MemoryLimit); err != nil {
 		s.send(fromChild{Op: opReady, Err: encodeError(err)})
 		return 1
+	}
+	params, err := readPayload(in, n)
+	if err != nil {
+		return 2
 	}
 	cfg, err := callBuilder(build, params)
 	if err == nil {
