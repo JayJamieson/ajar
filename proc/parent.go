@@ -36,7 +36,6 @@ type child struct {
 	hello atomic.Bool    // the child called Main
 	ready chan fromChild // the ready frame, once
 
-	closing   chan struct{} // closed by Close
 	closeOnce sync.Once
 	closeKill *time.Timer
 	replied   chan struct{} // closed when the reader has stopped reading replies
@@ -99,7 +98,6 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 		send:    make(chan frame),
 		stop:    make(chan struct{}),
 		ready:   make(chan fromChild, 1),
-		closing: make(chan struct{}),
 		replied: make(chan struct{}),
 		exited:  make(chan struct{}),
 		dead:    make(chan struct{}),
@@ -213,10 +211,11 @@ func (c *child) Poisoned() bool { return c.poison.Load() != nil }
 
 // state returns the error for a request made now, or nil.
 func (c *child) state() error {
-	select {
-	case <-c.closing:
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
 		return sandbox.ErrClosed
-	default:
 	}
 	if p := c.poison.Load(); p != nil {
 		return p
@@ -329,11 +328,8 @@ func (c *child) kill(id uint64, reason error) {
 // idempotent.
 func (c *child) Close() error {
 	c.closeOnce.Do(func() {
-		// closed and closing change together under mu, so a request that
-		// finds the child gone without a poison sees ErrClosed.
 		c.mu.Lock()
 		c.closed = true
-		close(c.closing)
 		c.mu.Unlock()
 		c.stopWriting()
 		c.closeKill = time.AfterFunc(c.opts.Grace, func() { c.cmd.Process.Kill() })
