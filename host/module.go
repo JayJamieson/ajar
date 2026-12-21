@@ -207,13 +207,12 @@ func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
 // error if they are over. It runs on the owner goroutine, in the order
 // results settle, which a journal records, so a replay charges the same.
 func received(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
-	env := args[0].String()
-	if strings.HasPrefix(env, resultPrefix) {
+	if env := args[0].String(); strings.HasPrefix(env, resultPrefix) {
 		if err := limits.FromContext(ctx).Bridge(len(env) - len(resultPrefix) - len("}")); err != nil {
 			return envelope(nil, err), nil
 		}
 	}
-	return env, nil
+	return args[0], nil
 }
 
 // resultPrefix starts an envelope that carries a result.
