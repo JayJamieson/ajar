@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 // Package platform installs the web-platform globals that scripts expect,
-// as sandbox installers. M0 provides console, the timer functions and
-// queueMicrotask. A sandbox gets none of them unless its Config.Globals lists
-// them.
+// as sandbox installers. A sandbox gets none of them unless its
+// Config.Globals lists them; Core installs them all.
 package platform
 
 import (
@@ -18,10 +17,10 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// Core installs every platform global: currently Console and Timers.
+// Core installs every platform global the Contracts list.
 func Core() sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
-		for _, in := range []sandbox.Installer{Console(), Timers()} {
+		for _, in := range []sandbox.Installer{Console(), Timers(), Encoding()} {
 			if err := in.Install(h); err != nil {
 				return err
 			}
