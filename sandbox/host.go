@@ -73,7 +73,8 @@ type Host interface {
 	// quick and must report false once work has finished or is about to.
 	// When no timer is pending and every pending Go operation is GoWait work
 	// whose blocked reports true, a waiting Call or Load returns ErrStalled
-	// and Run returns, instead of waiting for a deadline.
+	// and Run returns, instead of waiting for a deadline. A journal records
+	// the answer, not what blocked does: Replay never calls it.
 	GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value
 	// Cleanup registers f to run once, on the owner goroutine, when the
 	// sandbox is closed or poisoned: after Go work's contexts have ended and

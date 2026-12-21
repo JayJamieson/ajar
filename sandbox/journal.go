@@ -168,6 +168,7 @@ type recorder struct {
 	backlog []byte
 	err     error // the first error: writing, the backlog's bound, or a writer stalled at Close
 	closed  bool  // the owner has written its last event
+	muted   bool  // the owner is asking GoWait work whether it is blocked, which a replay does not
 }
 
 func newRecorder(w io.Writer) *recorder {
@@ -189,7 +190,7 @@ func (a appender) Write(p []byte) (int, error) {
 func (r *recorder) emit(e event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.err != nil || r.closed {
+	if r.err != nil || r.closed || r.muted {
 		return
 	}
 	n := len(r.backlog)
@@ -204,6 +205,12 @@ func (r *recorder) emit(e event) {
 	if len(r.backlog) >= chunk {
 		r.flush()
 	}
+}
+
+func (r *recorder) mute(on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.muted = on
 }
 
 // flush wakes the writer to write the backlog.

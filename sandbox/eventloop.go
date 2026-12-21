@@ -305,6 +305,12 @@ func (s *sandbox) stalled() bool {
 	if len(s.timers) > 0 || s.pending != len(s.waits) {
 		return false
 	}
+	if s.rec != nil && len(s.waits) > 0 {
+		// A replay takes the answer from the journal's idle line and never
+		// asks, so the asking must leave nothing in the journal.
+		s.rec.mute(true)
+		defer s.rec.mute(false)
+	}
 	for _, blocked := range s.waits {
 		if !blocked() {
 			return false
