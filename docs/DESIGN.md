@@ -13,7 +13,7 @@ A small Go library of primitives for running JavaScript on stock Ekuma, plus a `
 | Not in the library | Object model, mailboxes, storage, alarms, request routing, tenant management; consumers build these |
 | Go primitives from JavaScript | `gostd`: slices, maps, channels, mutexes and semaphores allocated and used from JS, scoped to one sandbox |
 | Host bindings | `host.NewModule` with typed Go functions and generated `.d.ts` |
-| Platform APIs | Minimal: console, timers, URL, TextEncoder and TextDecoder, structuredClone, atob and btoa |
+| Platform APIs | Minimal: console, timers, URL, TextEncoder and TextDecoder, structuredClone, atob and btoa. `Intl` is opt-in through `platform/intl` |
 | Engine | Stock Ekuma; no patches and no fork |
 
 Out of scope: outbound `fetch`, TypeScript compilation, persistence, durable timers and in-process memory limits. Timers are in-memory only, and anything durable is a host module the consumer writes.
@@ -25,13 +25,13 @@ Ekuma is a pure-Go engine with no platform globals, no event loop, no memory acc
 | Gap in stock Ekuma | What we build | Layer |
 | --- | --- | --- |
 | No `setTimeout`, `console`, `URL`, `TextEncoder`, `structuredClone`, `fetch`, `atob` (only the test harness has them) | A `platform` package of host-bound globals; `structuredClone` is written in JS, where key enumeration works | L2 |
-| No event loop; the engine runs no goroutines | One goroutine owns each VM; our own timer heap and completions channel resolve promises, then call `AwaitJobs` | L1 |
+| No event loop; the engine runs no goroutines | One goroutine owns each VM; our own timer heap and completions channel resolve promises. `PromiseResolver.Resolve` runs the continuations itself, so the loop never calls `AwaitJobs` | L1 |
 | `ValueOf` maps only primitives, `[]any` and `map[string]any`; no key enumeration or property accessors on the public API | A JSON bridge for arguments and results: JS-side `stringify` and `parse` shim, Go-side `encoding/json` | L2 |
 | JavaScript cannot allocate or share Go slices, maps and channels, or use Go locks | `gostd`: opaque handles with methods, promise-based blocking calls, all scoped to one sandbox | L2 |
 | A context stop, internal error or host panic permanently poisons the VM | Poison-and-replace: the sandbox reports `Poisoned()`, and the consumer builds a new one | L1 |
 | No snapshot or serialize facility | The library keeps no durable state; the VM is disposable, and consumers keep state in their own host modules | L1 |
 | No memory accounting; string and buffer caps are compile-time constants | Per-call deadline, call and byte budgets, and `gostd` allocation limits in-process; a hard memory ceiling needs a separate process | L2 |
-| Call depth fixed at 10,000 frames; the stack-slot limit is settable only from tests | Accept the fixed depth; document it as the recursion ceiling | L2 |
+| Call depth fixed at 10,000 frames for non-tail calls; strict-mode tail calls (all module code) reuse their frame, so they are unbounded and leave the caller out of stack traces; the stack-slot limit is settable only from tests | Accept the fixed depth; document it as the ceiling for non-tail recursion. The deadline stops runaway tail recursion | L2 |
 | Parse cost per VM | Parse once with `ParseUnboundScript` or `ParseUnboundModule`, then `BindScript` or `BindModule` into each VM | L1 |
 
 The upgrade path for the JSON bridge is a small Ekuma patch adding `OwnKeys` and `DefineAccessor` to the public API; the engine already has both internally. The plan does not depend on that patch.
@@ -63,6 +63,7 @@ ajar/
   sandbox/       L1  VM wrapper, event loop, timers heap, poison-and-replace, compile cache
   clock/         L1  real and fake clocks
   platform/      L2  console, timers, URL, TextEncoder, structuredClone, atob and btoa
+  platform/intl/ L2  opt-in Intl: the only package that imports ekuma/intl
   host/          L2  module builder, typed Fn, JSON bridge, .d.ts generation
   gostd/         L2  slices, maps, channels, mutexes and semaphores for JavaScript
   source/        L2  code sources: dir, embed.FS, zip, S3, versions
@@ -87,7 +88,7 @@ type Config struct {
     Clock   clock.Clock   // real or fake
     Rand    io.Reader     // seeds Math.random and crypto
     Source  source.Source // resolves module imports
-    Globals []Installer   // platform, host and gostd modules
+    Globals []Installer   // run in order; the sandbox installs nothing else (platform.Core() for console and timers)
     Limits  limits.Call
     Log     *slog.Logger  // console output
 }
@@ -105,7 +106,23 @@ type Sandbox interface {
     Close() error
 }
 
-type Installer interface{ Install(vm *ekuma.VM) error }
+// Installer adds globals or modules to a fresh sandbox. platform, host and
+// gostd are all installers; the caller lists the ones it wants in Config.Globals.
+type Installer interface{ Install(h Host) error }
+
+// Host is the VM and its event loop, for use on the sandbox's goroutine only:
+// during Install and inside host functions and callbacks.
+type Host interface {
+    VM() *ekuma.VM
+    Clock() clock.Clock
+    Rand() io.Reader
+    Log() *slog.Logger
+    SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int
+    ClearTimer(id int)
+    // Go runs work on a goroutine; the returned promise settles with its result
+    // through the completions channel. work's ctx ends on Close or poisoning.
+    Go(work func(ctx context.Context) (any, error)) ekuma.Value
+}
 
 func New(cfg Config) (Sandbox, error)
 ```
@@ -217,12 +234,12 @@ The interfaces above leave these behaviours open. Each is a decision for v1, and
 | Area | Decision |
 | --- | --- |
 | Go errors in JS | A host function’s error is thrown as `HostError`, a subclass of `Error`, with `message` and `code`. `code` comes from an optional `Code() string` method on the Go error, else `ERR_HOST`. Go stack traces and wrapped causes never reach JavaScript. |
-| JS errors in Go | `Call` returns `*sandbox.ScriptError` with `Name`, `Message` and `Stack`. `errors.Is` works for `ErrDeadline`, `ErrPoisoned` and `ErrClosed`. |
+| JS errors in Go | `Call` returns `*sandbox.ScriptError` with `Name`, `Message` and `Stack`. `errors.Is` works for `ErrDeadline`, `ErrPoisoned`, `ErrClosed` and `ErrStalled`. `ErrStalled` means a `Call` or `Load` is awaiting a promise that nothing pending (no timer, no Go operation) can settle; the sandbox stays usable. |
 | Numbers over the bridge | Numbers within 2^53 cross as JSON numbers. `BigInt` crosses as a decimal string and decodes into `int64`, `uint64` and `*big.Int` fields; Go encodes an `int64` beyond 2^53 as a string. |
 | Other types over the bridge | `undefined` and functions are omitted inside objects and become `null` at the top level. `Date` is an RFC 3339 string and decodes into `time.Time`. `Map`, `Set`, symbols and cyclic values throw `TypeError`. `[]byte` is a base64 string in v1. |
 | Return values | `Call` returns the JSON of the settled value, and `undefined` becomes `null`. A rejected promise returns a `ScriptError`. `sandbox.Args(v...)` marshals Go values into arguments. |
 | Module names | Library modules live under `ajar:` (`ajar:go`, `ajar:test`). Consumer host modules use any other prefix, `app:` by convention. A clash is rejected when the module is installed. |
-| Globals and imports | Platform APIs are globals: `console`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `structuredClone`, `atob`, `btoa`, `performance.now`, `crypto.getRandomValues` and `crypto.randomUUID`. `gostd` and host modules are imports only. |
+| Globals and imports | Platform APIs are globals: `console`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `structuredClone`, `atob`, `btoa`, `performance.now`, `crypto.getRandomValues` and `crypto.randomUUID`. `gostd` and host modules are imports only. A sandbox gets only what its `Config.Globals` installs. `Intl` is opt-in: importing `platform/intl` enables it in every VM in the program, because Ekuma has no per-VM switch, and `intl.Install(locale)` sets a sandbox's locale. |
 | Import resolution | Relative specifiers resolve against the importing file inside the `source`. Extensions are required. Bare specifiers resolve only to host modules. There is no `node_modules` and no directory index. A path that escapes the source root is an error. `.json` imports load as JSON modules. |
 | Concurrency | Every `Sandbox` method is safe from any goroutine; one owner goroutine runs them in FIFO order. A `Call` made while `Run` is active is queued as an event. `Close` is idempotent. |
 | Deadlines | `Limits.Deadline` starts when a call leaves the queue and runs until its promise settles. The effective deadline is the earlier of it and the `ctx` deadline. Timers that fire during a call count toward that call. `Run` is bounded only by its `ctx`. |
@@ -245,7 +262,7 @@ A sandbox holds no durable state, so replacing a poisoned VM costs a rebuild and
 Ekuma runs JavaScript and promise jobs, and nothing else; it has no notion of “later”. The sandbox adds that with a loop on the VM’s goroutine:
 
 - **Timers heap:** `setTimeout` and `setInterval` store the JS callback and a due time, ordered by due time. The loop sleeps until the earliest, using the injected clock, then calls it.
-- **Completions channel:** host functions that wait on Go work, such as `gostd` channel receives, do the waiting in a separate goroutine and post the result here. The loop resolves the matching promise, which lets the `await` continue.
+- **Completions channel:** host functions that wait on Go work, such as `gostd` channel receives, do the waiting in a separate goroutine and post the result here. The loop resolves the matching promise. `Resolve` runs the promise jobs before it returns, which lets the `await` continue; no `AwaitJobs` call is needed. Installers reach this through `Host.Go`.
 - **Drain:** after every callback the loop runs pending promise jobs before taking the next event.
 - **Two ways to drive it:** `Call` runs one function and returns when its promise settles; `Run` keeps the loop going until nothing is pending, which is what `ajar run` uses.
 
@@ -259,6 +276,7 @@ Timers live in the VM, so they vanish with it. Durable timing is a consumer conc
 | Deadline exceeded | `ErrDeadline`; pending operations cancelled | Poisoned |
 | Host function returns an error | Thrown into JavaScript as an exception | Usable |
 | Host function panics | Recovered and returned as an error | Poisoned |
+| Awaited promise can never settle | `ErrStalled` | Usable |
 | Host-call, byte or `gostd` limit exceeded | Thrown into JavaScript as an exception | Usable |
 | `Close` | Pending operations cancelled; locks, permits and handles released | Closed |
 
@@ -502,7 +520,7 @@ Time, call counts, bytes and `gostd` allocations can be limited in-process; heap
 | Limit | Mechanism | In v1 |
 | --- | --- | --- |
 | Wall time per call | `context` deadline; Ekuma polls it and stops the VM, which is then poisoned | Yes |
-| Call depth | Fixed 10,000 frames; overflow throws a `RangeError` | Yes, not configurable |
+| Call depth | Fixed 10,000 frames for non-tail calls; overflow throws a `RangeError`. Strict-mode tail calls are unbounded and are stopped only by the deadline | Yes, not configurable |
 | Host-call count | Counter in the `host.Fn` wrapper; over budget throws into JavaScript | Yes |
 | Bytes across the bridge | Cap on JSON arguments and results per call | Yes |
 | `gostd` handles, elements and bytes | Charged on every allocation and insert; over budget throws into JavaScript | Yes |
@@ -537,7 +555,7 @@ Every statement about Ekuma here comes from reading its source and examples. The
 - [ ] Idle memory of one VM, and the cost of a fresh VM plus first eval
 - [ ] `BindScript` cost against a full parse for a 25 KB script
 - [ ] Overhead of a Go-to-JS `Invoke` and a JS-to-Go host call over 200,000 calls
-- [ ] Whether resolving a promise from our event loop and then calling `AwaitJobs` runs continuations as expected
+- [x] Whether resolving a promise from our event loop runs continuations as expected (it does, inside `Resolve`; `AwaitJobs` is not needed; see `docs/M0-REPORT.md`)
 - [ ] Whether a retained timer callback `Value` keeps its closure alive, and what that costs
 - [ ] That a cancelled call leaves the VM poisoned and nothing else, so replacement is safe
 - [ ] That host functions can be attached to an object through `SetHostData`, so a `gostd` handle’s methods can find their Go value
