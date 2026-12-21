@@ -1,47 +1,47 @@
 // SPDX-License-Identifier: MIT
 
-package host
+package bridge
 
 import (
 	"reflect"
 	"strings"
 )
 
-// field is one JSON member of a struct, as encoding/json/v2 names it.
-type field struct {
-	name     string // JSON member name
-	goName   string // Go field path, for messages
-	typ      reflect.Type
-	optional bool // omitempty or omitzero: the member may be absent
-	str      bool // `json:",string"`: numbers cross as strings
-	depth    int
+// Field is one JSON member of a struct, as encoding/json/v2 names it.
+type Field struct {
+	Name     string // JSON member name
+	GoName   string // Go field path, for messages
+	Type     reflect.Type
+	Optional bool // omitempty or omitzero: the member may be absent
+	Str      bool // `json:",string"`: numbers cross as strings
+	Depth    int
 }
 
-// structFields lists the JSON members of struct type t: exported fields, with
+// StructFields lists the JSON members of struct type t: exported fields, with
 // json tags applied, embedded and `inline` structs flattened, and a name that
 // two fields share at the same depth dropped, as encoding/json/v2 does.
-func structFields(t reflect.Type) []field {
-	var all []field
+func StructFields(t reflect.Type) []Field {
+	var all []Field
 	collectFields(t, "", 0, map[reflect.Type]bool{}, &all)
 
 	best := map[string]int{} // name -> index in all of the shallowest field
 	count := map[[2]any]int{}
 	for i, f := range all {
-		count[[2]any{f.name, f.depth}]++
-		if j, ok := best[f.name]; !ok || f.depth < all[j].depth {
-			best[f.name] = i
+		count[[2]any{f.Name, f.Depth}]++
+		if j, ok := best[f.Name]; !ok || f.Depth < all[j].Depth {
+			best[f.Name] = i
 		}
 	}
-	var out []field
+	var out []Field
 	for i, f := range all {
-		if best[f.name] == i && count[[2]any{f.name, f.depth}] == 1 {
+		if best[f.Name] == i && count[[2]any{f.Name, f.Depth}] == 1 {
 			out = append(out, f)
 		}
 	}
 	return out
 }
 
-func collectFields(t reflect.Type, prefix string, depth int, visiting map[reflect.Type]bool, out *[]field) {
+func collectFields(t reflect.Type, prefix string, depth int, visiting map[reflect.Type]bool, out *[]Field) {
 	if visiting[t] {
 		return
 	}
@@ -82,13 +82,13 @@ func collectFields(t reflect.Type, prefix string, depth int, visiting map[reflec
 		if name == "" || !hasTag {
 			name = sf.Name
 		}
-		*out = append(*out, field{
-			name:     name,
-			goName:   prefix + sf.Name,
-			typ:      sf.Type,
-			optional: has("omitempty") || has("omitzero"),
-			str:      has("string"),
-			depth:    depth,
+		*out = append(*out, Field{
+			Name:     name,
+			GoName:   prefix + sf.Name,
+			Type:     sf.Type,
+			Optional: has("omitempty") || has("omitzero"),
+			Str:      has("string"),
+			Depth:    depth,
 		})
 	}
 }

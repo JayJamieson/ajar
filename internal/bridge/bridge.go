@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-package host
+// Package bridge carries values between Go and JavaScript as JSON, by the
+// Contracts' rules, for the host and gostd packages.
+package bridge
 
 import (
 	"encoding/json/jsontext"
@@ -24,14 +26,15 @@ import (
 //   - time.Duration, which json/v2 has no default for, crosses as its Go
 //     string form, such as "1.5s".
 //
-// The JavaScript side of the bridge is in shims.go.
+// The JavaScript side of the bridge is in js.go.
 
 const maxSafe = 1<<53 - 1
 
+// Types the bridge treats specially.
 var (
-	bigIntType   = reflect.TypeFor[*big.Int]()
-	durationType = reflect.TypeFor[time.Duration]()
-	timeType     = reflect.TypeFor[time.Time]()
+	BigIntType   = reflect.TypeFor[*big.Int]()
+	DurationType = reflect.TypeFor[time.Duration]()
+	TimeType     = reflect.TypeFor[time.Time]()
 )
 
 var (
@@ -41,11 +44,11 @@ var (
 	decodeOpts  = json.WithUnmarshalers(json.UnmarshalFromFunc(unmarshalSpecial))
 )
 
-// marshal encodes v for JavaScript.
-func marshal(v any) ([]byte, error) { return json.Marshal(v, marshalOpts) }
+// Marshal encodes v for JavaScript.
+func Marshal(v any) ([]byte, error) { return json.Marshal(v, marshalOpts) }
 
-// unmarshal decodes JSON from JavaScript into v.
-func unmarshal(data []byte, v any) error { return json.Unmarshal(data, v, decodeOpts) }
+// Unmarshal decodes JSON from JavaScript into v.
+func Unmarshal(data []byte, v any) error { return json.Unmarshal(data, v, decodeOpts) }
 
 // marshalSpecial receives a pointer to every value being encoded and handles
 // the types the Contracts treat specially; it defers the rest to json/v2.
@@ -55,9 +58,9 @@ func marshalSpecial(enc *jsontext.Encoder, p any) error {
 		return errors.ErrUnsupported // a `json:",string"` field keeps its own encoding
 	}
 	switch {
-	case v.Type() == durationType:
+	case v.Type() == DurationType:
 		return enc.WriteToken(jsontext.String(time.Duration(v.Int()).String()))
-	case v.Type() == bigIntType:
+	case v.Type() == BigIntType:
 		if v.IsNil() {
 			return errors.ErrUnsupported
 		}
@@ -97,7 +100,7 @@ func unmarshalSpecial(dec *jsontext.Decoder, p any) error {
 	}
 	t := v.Type()
 	switch {
-	case t == durationType:
+	case t == DurationType:
 		s, err := readString(dec)
 		if err != nil {
 			return err
@@ -108,7 +111,7 @@ func unmarshalSpecial(dec *jsontext.Decoder, p any) error {
 		}
 		v.SetInt(int64(d))
 		return nil
-	case t == bigIntType:
+	case t == BigIntType:
 		s, err := readString(dec)
 		if err != nil {
 			return err
@@ -152,9 +155,9 @@ type valueError string
 
 func (e valueError) Error() string { return string(e) }
 
-// argMessage describes an argument that did not decode, in stable words of
+// ArgMessage describes an argument that did not decode, in stable words of
 // the bridge's own rather than json/v2's, whose wording may change.
-func argMessage(err error) string {
+func ArgMessage(err error) string {
 	se, ok := errors.AsType[*json.SemanticError](err)
 	if !ok {
 		return "invalid argument"
@@ -183,16 +186,16 @@ func readString(dec *jsontext.Decoder) (string, error) {
 	return tok.String(), nil
 }
 
-// checkType reports whether t can cross the bridge, so that a bad binding
+// CheckType reports whether t can cross the bridge, so that a bad binding
 // fails when it is declared rather than when it is first called.
-func checkType(t reflect.Type) error { return checkTypeSeen(t, map[reflect.Type]bool{}) }
+func CheckType(t reflect.Type) error { return checkTypeSeen(t, map[reflect.Type]bool{}) }
 
 func checkTypeSeen(t reflect.Type, seen map[reflect.Type]bool) error {
 	if seen[t] {
 		return nil
 	}
 	seen[t] = true
-	if t == timeType || t == bigIntType || t == durationType || custom(t) != "" {
+	if t == TimeType || t == BigIntType || t == DurationType || Custom(t) != "" {
 		return nil
 	}
 	switch t.Kind() {
@@ -208,9 +211,9 @@ func checkTypeSeen(t reflect.Type, seen map[reflect.Type]bool) error {
 		}
 		return checkTypeSeen(t.Elem(), seen)
 	case reflect.Struct:
-		for _, f := range structFields(t) {
-			if err := checkTypeSeen(f.typ, seen); err != nil {
-				return fmt.Errorf("field %s: %w", f.goName, err)
+		for _, f := range StructFields(t) {
+			if err := checkTypeSeen(f.Type, seen); err != nil {
+				return fmt.Errorf("field %s: %w", f.GoName, err)
 			}
 		}
 		return nil
@@ -224,7 +227,7 @@ func mapKeyOK(k reflect.Type) bool {
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return true
 	}
-	return custom(k) == "string"
+	return Custom(k) == "string"
 }
 
 var (
@@ -233,10 +236,10 @@ var (
 	textMarshalerType = reflect.TypeFor[interface{ MarshalText() ([]byte, error) }]()
 )
 
-// custom returns the TypeScript type of a type that encodes itself: "unknown"
+// Custom returns the TypeScript type of a type that encodes itself: "unknown"
 // for JSON marshalers, "string" for text marshalers, or "" for neither.
-func custom(t reflect.Type) string {
-	if t == timeType || t == bigIntType {
+func Custom(t reflect.Type) string {
+	if t == TimeType || t == BigIntType {
 		return ""
 	}
 	impl := func(i reflect.Type) bool { return t.Implements(i) || reflect.PointerTo(t).Implements(i) }

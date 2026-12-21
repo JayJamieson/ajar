@@ -4,6 +4,7 @@ package host
 
 import (
 	"fmt"
+	"github.com/JayJamieson/ajar/internal/bridge"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -99,7 +100,7 @@ func (g *dtsGen) param(t reflect.Type) string {
 	switch {
 	case t == emptyStruct:
 		return ""
-	case t.Kind() == reflect.Pointer && custom(t) == "" && t != bigIntType:
+	case t.Kind() == reflect.Pointer && bridge.Custom(t) == "" && t != bridge.BigIntType:
 		return "args?: " + g.expr(t, true)
 	case t.Kind() == reflect.Interface:
 		return "args?: unknown"
@@ -118,14 +119,14 @@ func (g *dtsGen) result(t reflect.Type) string {
 // result.
 func (g *dtsGen) expr(t reflect.Type, in bool) string {
 	switch {
-	case t == timeType:
+	case t == bridge.TimeType:
 		return pick(in, "string | Date", "string")
-	case t == bigIntType:
+	case t == bridge.BigIntType:
 		return pick(in, "number | bigint | string | null", "number | string | null")
-	case t == durationType:
+	case t == bridge.DurationType:
 		return "string"
 	}
-	if c := custom(t); c != "" {
+	if c := bridge.Custom(t); c != "" {
 		return c
 	}
 	switch t.Kind() {
@@ -143,7 +144,7 @@ func (g *dtsGen) expr(t reflect.Type, in bool) string {
 	case reflect.Pointer:
 		return g.expr(t.Elem(), in) + " | null"
 	case reflect.Slice, reflect.Array:
-		if t.Elem().Kind() == reflect.Uint8 && custom(t.Elem()) == "" {
+		if t.Elem().Kind() == reflect.Uint8 && bridge.Custom(t.Elem()) == "" {
 			return "string" // base64
 		}
 		return wrap(g.expr(t.Elem(), in)) + "[]"
@@ -169,21 +170,21 @@ func (g *dtsGen) iface(d decl) string {
 
 // body renders a struct's members as an object type, on one line when inline.
 func (g *dtsGen) body(t reflect.Type, in, inline bool) string {
-	fields := structFields(t)
+	fields := bridge.StructFields(t)
 	if len(fields) == 0 {
 		return "{}"
 	}
 	members := make([]string, len(fields))
 	for i, f := range fields {
 		typ := "string" // `json:",string"`
-		if !f.str {
-			typ = g.expr(f.typ, in)
+		if !f.Str {
+			typ = g.expr(f.Type, in)
 		}
 		opt := ""
-		if f.optional {
+		if f.Optional {
 			opt = "?"
 		}
-		members[i] = fmt.Sprintf("%s%s: %s;", memberName(f.name), opt, typ)
+		members[i] = fmt.Sprintf("%s%s: %s;", memberName(f.Name), opt, typ)
 	}
 	if inline {
 		return "{ " + strings.Join(members, " ") + " }"
@@ -217,9 +218,9 @@ func (g *dtsGen) differ(t reflect.Type) bool {
 	g.differs[t] = false // a recursive reference does not decide the answer
 	v := false
 	switch {
-	case t == timeType || t == bigIntType:
+	case t == bridge.TimeType || t == bridge.BigIntType:
 		v = true
-	case t == durationType || custom(t) != "":
+	case t == bridge.DurationType || bridge.Custom(t) != "":
 	default:
 		switch t.Kind() {
 		case reflect.Int, reflect.Int64, reflect.Uint, reflect.Uint64, reflect.Uintptr:
@@ -227,8 +228,8 @@ func (g *dtsGen) differ(t reflect.Type) bool {
 		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
 			v = g.differ(t.Elem())
 		case reflect.Struct:
-			for _, f := range structFields(t) {
-				if !f.str && g.differ(f.typ) {
+			for _, f := range bridge.StructFields(t) {
+				if !f.Str && g.differ(f.Type) {
 					v = true
 					break
 				}

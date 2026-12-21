@@ -30,6 +30,7 @@ import (
 	"reflect"
 	"regexp"
 
+	"github.com/JayJamieson/ajar/internal/bridge"
 	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/hajimehoshi/ekuma"
@@ -47,15 +48,15 @@ type Binding struct {
 // R cannot cross the bridge, such as a channel or function type.
 func Fn[A, R any](f func(ctx context.Context, a A) (R, error)) Binding {
 	in, out := reflect.TypeFor[A](), reflect.TypeFor[R]()
-	if err := checkType(in); err != nil {
+	if err := bridge.CheckType(in); err != nil {
 		panic(fmt.Sprintf("host.Fn: argument type %s: %v", in, err))
 	}
-	if err := checkType(out); err != nil {
+	if err := bridge.CheckType(out); err != nil {
 		panic(fmt.Sprintf("host.Fn: result type %s: %v", out, err))
 	}
 	return Binding{in: in, out: out, call: func(ctx context.Context, arg []byte) ([]byte, error) {
 		var a A
-		if err := unmarshal(arg, &a); err != nil {
+		if err := bridge.Unmarshal(arg, &a); err != nil {
 			return nil, &argError{err}
 		}
 		r, err := f(ctx, a)
@@ -65,7 +66,7 @@ func Fn[A, R any](f func(ctx context.Context, a A) (R, error)) Binding {
 		if out == emptyStruct {
 			return nil, nil
 		}
-		return marshal(r)
+		return bridge.Marshal(r)
 	}}
 }
 
@@ -114,11 +115,11 @@ func (m *Module) Const(name string, v any) *Module {
 	m.add(name)
 	t := reflect.TypeOf(v)
 	if t != nil {
-		if err := checkType(t); err != nil {
+		if err := bridge.CheckType(t); err != nil {
 			panic(fmt.Sprintf("host: const %s: %v", name, err))
 		}
 	}
-	data, err := marshal(v)
+	data, err := bridge.Marshal(v)
 	if err != nil {
 		panic(fmt.Sprintf("host: const %s: %v", name, err))
 	}
@@ -151,20 +152,24 @@ func init() {
 }
 
 // LibName is the library module that exports HostError.
-const LibName = "ajar:host"
+const LibName = bridge.LibName
 
 // Install defines the module in the sandbox, and "ajar:host" with it if this
 // is the sandbox's first host module.
 func (m *Module) Install(h sandbox.Host) error {
 	ctx := context.Background()
 	vm := h.VM()
-	hostError, err := installLib(ctx, h)
+	hostError, err := bridge.InstallLib(ctx, h)
 	if err != nil {
 		return err
 	}
-	helpers, err := evalShim(ctx, vm, &fnShim, hostError)
+	encode, err := bridge.Encoder(ctx, vm)
 	if err != nil {
 		return err
+	}
+	helpers, err := fnShim.Eval(ctx, vm, hostError, encode)
+	if err != nil {
+		return fmt.Errorf("host: %w", err)
 	}
 	exports := make(map[string]ekuma.Value, len(m.members))
 	for _, mem := range m.members {
@@ -238,11 +243,11 @@ func envelope(out []byte, err error) string {
 	// error's text may carry internal details such as paths, so it stays in Go.
 	e := jsError{Name: "HostError", Message: genericHostMessage, Code: "ERR_HOST"}
 	if ae, ok := errors.AsType[*argError](err); ok {
-		e = jsError{Name: "TypeError", Message: argMessage(ae.err)}
+		e = jsError{Name: "TypeError", Message: bridge.ArgMessage(ae.err)}
 	} else if c, ok := errors.AsType[codedError](err); ok && c.Code() != "" {
 		e.Message, e.Code = err.Error(), c.Code()
 	}
-	data, mErr := marshal(struct {
+	data, mErr := bridge.Marshal(struct {
 		E jsError `json:"e"`
 	}{e})
 	if mErr != nil {
@@ -251,21 +256,19 @@ func envelope(out []byte, err error) string {
 	return string(data)
 }
 
-// installLib returns the sandbox's HostError class, defining "ajar:host" the
-// first time.
-func installLib(ctx context.Context, h sandbox.Host) (ekuma.Value, error) {
-	if m := h.Module(LibName); m != nil {
-		ns, err := m.Namespace(ctx)
-		if err != nil {
-			return ekuma.Value{}, err
-		}
-		return ns.Get(ctx, "HostError")
-	}
-	vm := h.VM()
-	hostError, err := evalShim(ctx, vm, &libShim)
-	if err != nil {
-		return ekuma.Value{}, err
-	}
-	err = h.DefineModule(LibName, vm.NewSyntheticModule(LibName, map[string]ekuma.Value{"HostError": hostError}))
-	return hostError, err
-}
+// fnShim is the JavaScript side of the bridge. make(name, call) wraps a Go
+// function: it encodes the argument by the Contracts' rules, awaits the Go
+// result envelope, and decodes it or throws. parse is the original JSON.parse.
+var fnShim = bridge.NewShim("ajar:host/fn", `(HostError, encode) => {
+	const { parse } = JSON;
+	const fail = (e) => e.name === "TypeError" ? new TypeError(e.message) : new HostError(e.message, e.code);
+	const make = (name, goCall) => ({
+		async [name](...args) {
+			if (args.length > 1) throw new TypeError(name + " takes one argument");
+			const env = parse(await goCall(encode(args[0])));
+			if (env.e) throw fail(env.e);
+			return env.v;
+		},
+	})[name];
+	return { make, parse };
+}`)
