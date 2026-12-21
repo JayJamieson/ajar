@@ -3,16 +3,20 @@
 package sandbox_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/limits"
+	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
@@ -348,4 +352,74 @@ func TestHostGoWaitStalls(t *testing.T) {
 	if got := call(t, sb, "got"); got != `"released"` {
 		t.Fatalf("got() = %s", got)
 	}
+}
+
+// armedClock is the real clock, except that its first reading after arm runs
+// the armed function first.
+type armedClock struct {
+	clock.Clock
+	armed atomic.Pointer[func()]
+}
+
+func (c *armedClock) arm(f func()) { c.armed.Store(&f) }
+
+func (c *armedClock) Now() time.Time {
+	if f := c.armed.Swap(nil); f != nil {
+		(*f)()
+	}
+	return c.Clock.Now()
+}
+
+// TestGoResultOutlivesARunEndedAsItArrives ends Run's context between the
+// start of a step and the step taking a Go completion that is already waiting.
+// The step reads the clock for its pending timer in that gap. The completion
+// must stay for the next step, and the recording must replay.
+func TestGoResultOutlivesARunEndedAsItArrives(t *testing.T) {
+	leakcheck.Check(t)
+	clk := &armedClock{Clock: clock.Real()}
+	cfg := sandbox.Config{
+		Clock: clk,
+		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`
+			import { value } from "app:go";
+			let timer, result;
+			export function start() {
+				timer = setTimeout(() => {}, 3_600_000);
+				result = value();
+			}
+			export async function finish() {
+				clearTimeout(timer);
+				return await result;
+			}
+		`)}}),
+		Globals: []sandbox.Installer{platform.Timers(), goValue(func() (any, error) { return "done", nil })},
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx := testContext(t)
+		var recorded []outcome
+		journal := record(t, cfg, func(sb sandbox.Sandbox) {
+			mustLoad(t, sb, "main.js")
+			call(t, sb, "start")
+			synctest.Wait() // the Go work has returned and waits to hand over its result
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			clk.arm(stop)
+			err := sb.Run(runCtx)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Run = %v; want context.Canceled", err)
+			}
+			recorded = append(recorded, outcomeOf("Run", "", nil, err))
+			out, err := sb.Call(ctx, "finish")
+			if err != nil || string(out) != `"done"` {
+				t.Fatalf("finish() = %s, %v; want the Go result", out, err)
+			}
+			recorded = append(recorded, outcomeOf("Call", "finish", out, err))
+		})
+		outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+		if err != nil {
+			t.Fatalf("Replay: %v\njournal:\n%s", err, journal)
+		}
+		if got := outcomesOf(outcomes)[2:]; !equalOutcomes(got, recorded) {
+			t.Fatalf("replayed outcomes\n%q\nrecorded\n%q\njournal:\n%s", got, recorded, journal)
+		}
+	})
 }
