@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,8 +67,28 @@ func TestInitGoProject(t *testing.T) {
 		}
 		return string(out)
 	}
-	gocmd("mod", "edit", "-require="+ajarModule+"@v0.0.0", "-replace="+ajarModule+"="+root)
-	gocmd("mod", "tidy")
+	// go mod tidy needs the whole module graph, test dependencies of
+	// dependencies included, which a cold module cache lacks. Requiring what
+	// this checkout requires, with its go.sum, needs only the modules ajar
+	// itself builds with.
+	var rootMod struct {
+		Require []struct{ Path, Version string }
+	}
+	if err := json.Unmarshal([]byte(gocmd("mod", "edit", "-json", filepath.Join(root, "go.mod"))), &rootMod); err != nil {
+		t.Fatal(err)
+	}
+	edit := []string{"mod", "edit", "-require=" + ajarModule + "@v0.0.0", "-replace=" + ajarModule + "=" + root}
+	for _, r := range rootMod.Require {
+		edit = append(edit, "-require="+r.Path+"@"+r.Version)
+	}
+	gocmd(edit...)
+	sum, err := os.ReadFile(filepath.Join(root, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	gocmd("vet", "./...")
 	gocmd("build", "-o", "app", ".")
 	app := func(args ...string) (string, string) {
