@@ -23,7 +23,7 @@ paths:
 
 ## ajar.json and S3 in the CLI
 
-- `ajar.json` is decoded with unknown fields disallowed. Without the file, the source is the directory, the entry is `main.js`, and tests are `**/*.test.js`.
+- `ajar.json` is decoded with unknown fields disallowed. Without the file, the source is the directory, the entry is `main.js`, the entry function is `main`, and tests are `**/*.test.js`.
 - The `"s3"` source takes `bucket`, `prefix`, `region`, `endpoint` and `pathStyle`. Credentials come from the standard AWS chain. The SDK's per-object debug line about missing checksums is turned off, because S3-compatible stores rarely send one.
 - `ajar check` links only the entry for an S3 source. `ajar test` needs a directory source, because a bucket prefix is not listed.
 - S3 tests use no network and no credentials. `cli/s3_test.go` runs against an `httptest` server through `offlineAWS(t)`, and the server checks that every request is SigV4-signed with the test key.
@@ -31,11 +31,15 @@ paths:
 ## Commands
 
 - Exit codes are 0 on success, 1 for a failing script or test, and 2 for a usage error. `console.log`, `info` and `debug` go to stdout, and `warn` and `error` to stderr. The summaries of `ajar test` and `ajar check` go to stdout. `run`'s exit line and `call`'s timing go to stderr.
+- `ajar run` loads `ajar-run.js`, a generated module that imports the entry and calls the entry function once `Run` starts. Make no `Load` or `Call` between that `Load` and `Run`. Both fire due timers, and a timer that throws outside `Run` is only logged, so the command exited 0 for a script that fails today (`TestRun`'s `throws.js`).
+- Under `ajar run`, the entry is an import of `ajar-run.js`, so it is fetched on the owner goroutine. Nothing has run yet then, so no timer waits on the fetch.
+- The entry function waits on a `Host.GoWait` promise that the CLI releases after `Load`. Without it, a step inside `Load`, after an entry's top-level await, could start the function under `Load`'s deadline. A mutation without the gate did not fail in 60 runs, so the gate rests on that reasoning, not on a failing test. `blocked` reports true until the release, so a stalled top-level await still returns `ErrStalled`.
+- Only an integer from 0 to 255 returned by the entry function becomes the exit status. Any other value is ignored.
 - Every test file runs in its own sandbox with a fake clock at the Unix epoch and a fixed random seed. A test that poisons its sandbox gets the file's remaining tests run in a fresh one.
 - `advance(ms)` moves the fake clock to each pending timer's due time in turn, using `Host.NextTimer`, and yields with a zero-delay timer at each step. `{ after }` and `withTimeout` in `gostd` wait on the clock directly, so `advance` passes them in one jump.
 - The generated runner entry for a test file is versioned by its contents. The compile cache keys on name and version, so an unversioned entry once made the second file run the first file's tests.
 - `ajar:test/runner` is importable, so `Sandbox.Call` reaches a file's tests without a new `Sandbox` method.
-- Drive the CLI in tests through `cli.Run` with buffers. `cli/demo_test.go` has an `ajar(t, dir, opts, args...)` helper.
+- Drive the CLI in tests through `cli.Run` with buffers. `cli/examples_test.go` has an `ajar(t, dir, opts, args...)` helper.
 - `ajar init` and `ajar repl` are not built.
 
 ## tsc in CI

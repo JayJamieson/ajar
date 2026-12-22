@@ -36,9 +36,11 @@ package sandbox
 //	end     n, at, cause, e, poison
 //	                           request n stopped because its context ended or the
 //	                           sandbox closed. at is where the owner saw it: step
-//	                           (the start of a step), op (a Go result was dropped),
-//	                           wait (while waiting) or js (JavaScript or Ekuma
-//	                           stopped). poison is set if that poisoned the sandbox
+//	                           (the start of a step), op (on taking a Go result,
+//	                           which a later step settles), wait (while waiting) or
+//	                           js (JavaScript or Ekuma stopped). poison is set if
+//	                           that poisoned the sandbox. A journal from v0.1.0 can
+//	                           have op right after the op line of a result it dropped
 //	keep    n, cause, e        unhandled rejections were kept unreported because
 //	                           request n's context had ended
 //	effect  name, data         Host.Effect

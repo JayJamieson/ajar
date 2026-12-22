@@ -36,7 +36,7 @@ paths:
 
 - 64-bit integers and `*big.Int` are `number | bigint | string` in arguments and `number | string` in results. `time.Time` is `string | Date` in and `string` out. A struct containing any of these gets a second `NameInput` interface for argument positions.
 - Named structs become interfaces, and anonymous ones are written inline. `omitempty` and `omitzero` members are optional. Pointers are `T | null`, and interfaces are `unknown`.
-- `host/dts_test.go` compares the generated text. `host/demo_test.go` type-checks it with `tsc`, as do tests in `gostd`, `platform` and `cli`. Keep every construct the generator emits valid TypeScript.
+- `host/dts_test.go` compares the generated text. `host/sample_test.go` type-checks it with `tsc`, as do tests in `gostd`, `platform` and `cli`. Keep every construct the generator emits valid TypeScript.
 
 ## Open question
 

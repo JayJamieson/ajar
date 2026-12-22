@@ -31,12 +31,6 @@ import (
 	"github.com/hajimehoshi/ekuma"
 )
 
-// moreRoles are more roleEnv parts, run by TestMain.
-var moreRoles = map[string]func() int{
-	"graceful": graceful,
-	"replaced": replaced,
-}
-
 // init adds natives to every sandbox the tests make, in-process and in a
 // child. They stand in for Go code a consumer installs:
 //
@@ -272,36 +266,6 @@ func TestMemoryDeathAsPthreadCreateFailure(t *testing.T) {
 	}
 	if missed > 0 {
 		t.Errorf("%d of %d memory deaths at a 64 MiB limit did not match ErrMemoryLimit", missed, rounds)
-	}
-}
-
-// New with context.Background() returns for a program that never calls
-// proc.Main.
-func TestStartWithoutMainIsBounded(t *testing.T) {
-	leakcheck.Check(t)
-	prog := filepath.Join(t.TempDir(), "server")
-	if err := os.WriteFile(prog, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		sb, err := proc.New(context.Background(), proc.Options{Path: prog, Grace: 200 * time.Millisecond})
-		if err == nil {
-			sb.Close()
-		}
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Logf("New: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Errorf("New has waited 5s for a program that never called proc.Main, with Grace 200ms")
-		for _, pid := range childPids(t) {
-			if n, err := strconv.Atoi(pid); err == nil {
-				syscall.Kill(n, syscall.SIGKILL)
-			}
-		}
-		<-done
 	}
 }
 

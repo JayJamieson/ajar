@@ -24,8 +24,7 @@ paths:
 - The sandbox filters the promises it awaits for `Call` and `Load` (`s.awaiting`) out of unhandled-rejection reports, because `PromiseState` does not mark them handled.
 - `stalled` reports true only when no timer is pending and every pending Go operation is a `GoWait` whose `blocked` returns true. Any timer or plain `Host.Go` operation could still run JavaScript, so it keeps the call waiting. A `blocked` probe runs while no JavaScript runs. It must be quick, and it must report false once its work has finished or is about to.
 - The entry module is fetched as Go work, so timers keep firing during a slow `Source.Open`. Imports below it still block the owner, because Ekuma's loader is synchronous. In a measurement, a 5 ms interval fired 13 times during a 60 ms entry fetch, and 0 times during a 60 ms static import.
-
-There is a known gap. If `Run`'s own context ends just as a completion arrives, `complete` consumes it and its promise never settles. The sandbox is not poisoned. A fix would keep the completion for the next step.
+- A step whose context ends just as it takes a Go completion keeps the completion in `s.held` for the next step, which settles it first. Without that, a `Run` or a fetching `Load`, neither of which poisons, would leave the promise unsettled forever (`TestGoResultOutlivesARunEndedAsItArrives`). The kept completion has no op line until a later step settles it. Its end is journaled at `op` if the step took it without waiting, or at `wait` if after, because that is where a replay looks.
 
 ## Journal and replay
 
@@ -34,6 +33,7 @@ There is a known gap. If `Run`'s own context ends just as a completion arrives, 
 - What a `GoWait` probe does is not journaled. The recorder is muted while `stalled` asks, and the replay takes the answer from the journal's idle line.
 - Cleanups run, and are journaled, before the close line.
 - The header records the host's time zone and default locale. They are read once per `time.Local`, in a separate VM, because reading them in every recorded VM made a journaled `New` 9 times slower.
+- A v0.1.0 journal has an op line followed by an `end` at `op` where that version dropped a Go result. `complete` still observes `atOp` in a replay, so those journals replay as recorded. Keep it while journal version 1 is accepted.
 - A replay calls host functions and skips only the work they pass to `Host.Go`. A native that acts synchronously repeats its action in a replay.
 - A replayed request gets `2*dl + 250ms` of real time, where `dl` is the time it had left when recorded, before it is a `Divergence`.
 - `Host.Unreplayable` is checked after each top-level installer in `Config.Globals` returns, so an installer nested inside another is still caught.
@@ -42,5 +42,5 @@ There is a known gap. If `Run`'s own context ends just as a completion arrives, 
 
 ## Testing
 
-- After touching the loop, stall detection or the journal, run `go test -race -p 2 -cpu 1,2,4 -count=20 ./gostd ./sandbox`. It takes about 5 minutes. Past false stalls and races showed up only in repeated runs.
+- After touching the loop, stall detection or the journal, run `go test -race -p 2 -cpu 1,2,4 -count=20 -timeout 30m ./gostd ./sandbox`. It takes about 13 minutes, because `sandbox` alone took 743 s in December 2026, so the default 10-minute timeout kills it. Past false stalls and races showed up only in repeated runs.
 - Run stress tests in a clean worktree (`git worktree add --detach /tmp/x HEAD`) when anything else may be writing scratch tests into the packages.

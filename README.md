@@ -75,10 +75,17 @@ setTimeout(() => console.log("hello after 100ms"), 100);
 $ ajar run hello.js
 hello after 100ms
 exit 0 · idle · 118ms
+$ cat app.js
+export async function main(args) { console.log(args); return 3; }
+$ ajar run app.js -- --name world -v
+["--name","world","-v"]
+exit 3 · idle · 7ms
 $ ajar -C scripts call main.js greet '["world"]'
 "hello, world"
 19ms
 ```
+
+`ajar run` calls the entry's `main` export, if it has one, with the arguments after `--` as an array of strings. `-export fn`, or `"run": {"export": "fn"}` in `ajar.json`, names another export. `main` runs like the rest of the program, until nothing is pending, and the per-call deadline does not stop it. A returned integer from 0 to 255 is the exit status.
 
 The commands are `run`, `call`, `check`, `types` and `test`. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. An `ajar.json` in the project directory sets the source, entry module and limits.
 

@@ -185,21 +185,29 @@ func runWork(work func(context.Context) (any, error), ctx context.Context) (v an
 	return v, err, nil
 }
 
-// complete settles a Go operation's promise. v says how the owner took c.
-func (s *sandbox) complete(ctx context.Context, c completion, serving bool, v via) error {
+// complete settles a Go operation's promise. v says how the owner took c. If
+// the step's context has ended, c is kept for the next step instead.
+func (s *sandbox) complete(ctx context.Context, c completion, f stepFor, v via) error {
+	if s.rep != nil {
+		s.rep.observe(atOp)
+	}
+	if ctx.Err() != nil {
+		// The end wins a race with the completion, so a closing sandbox reports
+		// ErrClosed rather than a rejected promise. c has no op line yet, so
+		// the end is journaled where a replay that has no c to take looks for
+		// it: before the ready op, or while waiting.
+		s.held = &c
+		at := atOp
+		if v == viaWait {
+			at = atWait
+		}
+		return s.ended(ctx, f, at)
+	}
 	if s.rec != nil {
 		s.rec.op(c, v)
 	}
 	s.pending--
 	delete(s.waits, c.op)
-	if s.rep != nil {
-		s.rep.observe(atOp)
-	}
-	if ctx.Err() != nil {
-		// The call's end wins a race with the completion, so a closing sandbox
-		// reports ErrClosed rather than a rejected promise.
-		return s.ended(ctx, serving, atOp)
-	}
 	// Ekuma's Resolve and Reject run the promise jobs themselves.
 	if err := s.jsErr(ctx, c.settle(ctx)); err != nil && !isScriptError(err) {
 		return err
@@ -209,24 +217,40 @@ func (s *sandbox) complete(ctx context.Context, c completion, serving bool, v vi
 	return nil
 }
 
+// stepFor is what the event loop steps for. It decides whether a step serves
+// queued requests, and whether the end of its context poisons the sandbox.
+type stepFor int
+
+const (
+	// forRun is Run. It serves requests, and an end stops it without
+	// poisoning.
+	forRun stepFor = iota
+	// forPromise is a Load or Call awaiting a promise. An end poisons,
+	// because the promise is left half-finished in the VM.
+	forPromise
+	// forFetch is a Load fetching its entry module. No JavaScript ran, so an
+	// end does not poison.
+	forFetch
+)
+
 // step makes one unit of progress: it fires the due timers, runs one ready Go
-// completion and, when serve is true, handles one queued request. If none was
-// ready it blocks until one is. It reports idle when nothing pending can make
-// progress without a new request.
-func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
+// completion and, for Run, handles one queued request. If none was ready it
+// blocks until one is. It reports idle when nothing pending can make progress
+// without a new request.
+func (s *sandbox) step(ctx context.Context, f stepFor) (idle bool, err error) {
 	if s.rep != nil {
 		s.rep.observe(atStep)
 	}
 	// Close is seen through ended, as a context's end is, so that the journal
 	// records where the owner saw it.
 	if s.closed() {
-		return false, s.ended(ctx, serve, atStep)
+		return false, s.ended(ctx, f, atStep)
 	}
 	if pe := s.poisonErr.Load(); pe != nil {
 		return false, pe
 	}
 	if ctx.Err() != nil {
-		return false, s.ended(ctx, serve, atStep)
+		return false, s.ended(ctx, f, atStep)
 	}
 	if err := s.flushRejections(ctx); err != nil {
 		return false, err
@@ -238,17 +262,23 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 		return false, err
 	}
 	if s.rep != nil {
-		return s.rep.step(ctx, serve, progressed)
+		return s.rep.step(ctx, f, progressed)
 	}
-	select {
-	case c := <-s.completions:
-		if err := s.complete(ctx, c, serve, viaReady); err != nil {
+	if s.held == nil {
+		select {
+		case c := <-s.completions:
+			s.held = &c
+		default:
+		}
+	}
+	if c := s.held; c != nil {
+		s.held = nil
+		if err := s.complete(ctx, *c, f, viaReady); err != nil {
 			return false, err
 		}
 		progressed = true
-	default:
 	}
-	if serve {
+	if f == forRun {
 		select {
 		case r := <-s.reqs:
 			s.handle(r, viaReady)
@@ -272,7 +302,7 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 		due = t.C()
 	}
 	var reqs chan *request
-	if serve {
+	if f == forRun {
 		reqs = s.reqs
 	}
 	select {
@@ -282,12 +312,12 @@ func (s *sandbox) step(ctx context.Context, serve bool) (idle bool, err error) {
 		}
 		return false, nil
 	case c := <-s.completions:
-		return false, s.complete(ctx, c, serve, viaWait)
+		return false, s.complete(ctx, c, f, viaWait)
 	case r := <-reqs:
 		s.handle(r, viaWait)
 		return false, nil
 	case <-ctx.Done():
-		return false, s.ended(ctx, serve, atWait)
+		return false, s.ended(ctx, f, atWait)
 	}
 }
 
@@ -313,21 +343,20 @@ func (s *sandbox) stalled() bool {
 }
 
 // ended returns the error for a step whose context ended, or whose sandbox
-// closed, while no JavaScript was running. The owner saw it at site at. Run
-// (serving) just stops, and so does a Load still fetching its entry module.
-// Any other Load or Call poisons the sandbox.
-func (s *sandbox) ended(ctx context.Context, serving bool, at endSite) error {
+// closed, while no JavaScript was running. The owner saw it at site at, while
+// stepping for f.
+func (s *sandbox) ended(ctx context.Context, f stepFor, at endSite) error {
 	if s.rep != nil {
 		return s.rep.end()
 	}
-	if !serving && !s.fetching {
+	if f == forPromise {
 		return s.stopped(ctx, at)
 	}
 	err := context.Cause(ctx)
 	switch {
 	case s.closed():
 		err = ErrClosed
-	case !serving && errors.Is(err, context.DeadlineExceeded):
+	case f == forFetch && errors.Is(err, context.DeadlineExceeded):
 		err = ErrDeadline
 	}
 	s.journalEnd(at, err, false)
@@ -352,7 +381,7 @@ func (s *sandbox) settle(ctx context.Context, p ekuma.Value) (v ekuma.Value, err
 		case ekuma.PromiseRejected:
 			return ekuma.Value{}, s.jsErr(ctx, &ekuma.ScriptError{Value: v})
 		}
-		idle, err := s.step(ctx, false)
+		idle, err := s.step(ctx, forPromise)
 		if err != nil {
 			return ekuma.Value{}, err
 		}
@@ -367,7 +396,7 @@ func (s *sandbox) run(ctx context.Context) error {
 	s.running, s.runErr = true, nil
 	defer func() { s.running, s.runErr = false, nil }()
 	for {
-		idle, err := s.step(ctx, true)
+		idle, err := s.step(ctx, forRun)
 		if err != nil {
 			return err
 		}

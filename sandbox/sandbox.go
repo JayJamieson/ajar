@@ -241,6 +241,7 @@ type sandbox struct {
 	lastTimerID int
 	timerSeq    uint64
 	completions chan completion
+	held        *completion            // taken from completions but not yet settled
 	pending     int                    // Go operations whose completions have not been run
 	waits       map[uint64]func() bool // pending Host.GoWait operations by number, with their blocked functions
 	lastOp      uint64                 // Go operations started, used to number them
@@ -249,7 +250,6 @@ type sandbox struct {
 	awaiting    []ekuma.Value
 	rejections  []rejection
 	running     bool  // Run is active
-	fetching    bool  // Load is waiting for its entry module's fetch
 	runErr      error // first uncaught error while Run is active
 	cleanups    []func()
 	rec         *recorder // set while recording

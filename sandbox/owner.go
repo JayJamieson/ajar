@@ -175,6 +175,7 @@ func (s *sandbox) release() {
 	clear(s.hostModules)
 	s.timers = nil
 	clear(s.timerByID)
+	s.held = nil
 	s.awaiting, s.rejections = nil, nil
 	clear(s.waits)
 }
