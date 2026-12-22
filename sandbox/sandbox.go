@@ -176,6 +176,7 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 		hostModules: map[string]*ekuma.Module{},
 		timerByID:   map[int]*timer{},
 		waits:       map[uint64]func() bool{},
+		work:        workContexts{live: map[context.Context]context.CancelCauseFunc{}},
 	}
 	if rep != nil {
 		s.rep, rep.s = rep, s
@@ -188,7 +189,12 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 		s.cfg.Clock = recClock{cfg.Clock, s.rec}
 		s.cfg.Rand = recRand{cfg.Rand, randSource(cfg.Rand), s.rec}
 	}
-	s.life, s.endLife = context.WithCancelCause(context.Background())
+	life, endLife := context.WithCancelCause(context.Background())
+	s.life = life
+	s.endLife = func(cause error) {
+		endLife(cause)
+		s.work.end(context.Cause(life))
+	}
 	ready := make(chan error, 1)
 	go s.own(ready)
 	if err := <-ready; err != nil {
@@ -226,6 +232,7 @@ type sandbox struct {
 	exited    chan struct{} // closed when the owner goroutine returns
 	life      context.Context
 	endLife   context.CancelCauseFunc // ends pending Go work on Close or poison
+	work      workContexts
 	poisonErr atomic.Pointer[poisonedError]
 
 	// Owned by the owner goroutine. No other goroutine touches these.

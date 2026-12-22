@@ -145,7 +145,7 @@ func (c completion) settle(ctx context.Context) error {
 }
 
 // goAsync implements Host.Go, and Host.GoWait when blocked is non-nil.
-func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
+func (s *sandbox) goAsync(ctx context.Context, work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
 	p, res := s.vm.NewPromise()
 	s.pending++
 	s.lastOp++
@@ -161,7 +161,7 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked f
 	}
 	life := s.life
 	go func() {
-		c.v, c.err, c.panic = runWork(work, life)
+		c.v, c.err, c.panic = s.runWork(ctx, work)
 		if life.Err() != nil {
 			return // closed or poisoned, so nothing will receive c
 		}
@@ -173,9 +173,12 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked f
 	return p
 }
 
-// runWork calls work, recovering a panic so that it poisons the sandbox
-// instead of crashing the program.
-func runWork(work func(context.Context) (any, error), ctx context.Context) (v any, err error, panicked any) {
+// runWork calls work with a context that ends with ctx or with the sandbox,
+// recovering a panic so that it poisons the sandbox instead of crashing the
+// program.
+func (s *sandbox) runWork(ctx context.Context, work func(context.Context) (any, error)) (v any, err error, panicked any) {
+	ctx, done := s.work.derive(ctx)
+	defer done()
 	defer func() {
 		if p := recover(); p != nil {
 			panicked = fmt.Sprintf("in Host.Go work: %v", p)

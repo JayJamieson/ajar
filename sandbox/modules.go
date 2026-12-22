@@ -158,8 +158,7 @@ func (s *sandbox) entryModule(ctx context.Context, name string) (*ekuma.Module, 
 		f    *fetched
 		ferr error
 	)
-	p := s.goAsync(func(context.Context) (any, error) {
-		// ctx is Load's: it ends with Load, Close or poisoning.
+	p := s.goAsync(ctx, func(ctx context.Context) (any, error) {
 		f, ferr = s.fetch(ctx, name)
 		return nil, nil
 	}, nil)

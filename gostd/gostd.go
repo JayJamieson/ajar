@@ -359,7 +359,10 @@ func (st *state) ctxArg(v ekuma.Value) (*Context, error) {
 }
 
 // wait runs block on a goroutine and returns a promise of its envelope. The
-// block's context ends when any of hs ends, or when uctx is cancelled.
+// block's context ends when any of hs ends, when uctx is cancelled, or when
+// the sandbox ends. It is not bound to the JavaScript call that started it,
+// so an operation that is not awaited outlives that call, as a goroutine
+// does in Go.
 //
 // blocked, if not nil, reports whether block can only wait for this
 // sandbox's JavaScript, which lets the sandbox report a self-deadlock as
@@ -372,18 +375,18 @@ func (st *state) wait(hs []*handle, uctx *Context, blocked func() bool, block fu
 		h.ops.Add(1)
 	}
 	var done atomic.Bool
-	work := func(context.Context) (any, error) {
+	work := func(ctx context.Context) (any, error) {
 		defer st.ops.Done()
 		for _, h := range hs {
 			defer h.ops.Done()
 		}
 		defer done.Store(true) // also if block panics, so the probe stops reporting blocked
-		ctx, cancel := opContext(st.root, hs, uctx)
+		ctx, cancel := opContext(ctx, hs, uctx)
 		defer cancel()
 		return block(ctx), nil
 	}
 	if blocked == nil || (uctx != nil && uctx.external) || slices.ContainsFunc(hs, func(h *handle) bool { return h.acct == nil }) {
-		return st.h.Go(work)
+		return st.h.Go(st.root, work)
 	}
 	// A wait whose handle or context has just ended is about to return,
 	// even if its goroutine has not seen it yet: the cancellation reaches the
@@ -394,11 +397,11 @@ func (st *state) wait(hs []*handle, uctx *Context, blocked func() bool, block fu
 		}
 		return slices.ContainsFunc(hs, func(h *handle) bool { return h.ctx.Err() != nil })
 	}
-	return st.h.GoWait(work, func() bool { return !done.Load() && !ending() && blocked() })
+	return st.h.GoWait(st.root, work, func() bool { return !done.Load() && !ending() && blocked() })
 }
 
-// opContext ends when base (the sandbox's root) ends, when any handle in hs
-// ends, with that handle's cause, or when uctx is cancelled, with
+// opContext ends when base (the Go work's context) ends, when any handle in
+// hs ends, with that handle's cause, or when uctx is cancelled, with
 // errContextDone. Deriving it from base ends an operation that involves no
 // handle, such as a select on { after } alone, with the sandbox.
 func opContext(base context.Context, hs []*handle, uctx *Context) (context.Context, func()) {

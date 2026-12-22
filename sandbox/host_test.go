@@ -23,13 +23,14 @@ import (
 )
 
 // sleepGo installs sleepGo(ms, fail), a host function that waits on a Go
-// goroutine through Host.Go instead of blocking the VM.
+// goroutine through Host.Go instead of blocking the VM. Only the sandbox's
+// end cuts the sleep short, not the end of the call that started it.
 var sleepGo = sandbox.InstallerFunc(func(h sandbox.Host) error {
 	vm := h.VM()
 	return vm.Global().Set(context.Background(), "sleepGo", vm.FuncOf("sleepGo", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 		d := time.Duration(args[0].Int()) * time.Millisecond
 		fail := args[1].Truthy()
-		return h.Go(func(ctx context.Context) (any, error) {
+		return h.Go(context.Background(), func(ctx context.Context) (any, error) {
 			select {
 			case <-time.After(d):
 			case <-ctx.Done():
@@ -87,6 +88,113 @@ func TestHostGo(t *testing.T) {
 	}
 }
 
+type probeKey struct{}
+
+// waitWith installs wait(), a host function whose Host.Go work runs with ctx
+// rather than the JavaScript call's context. The work sends on started, waits
+// for its context to end, then sends the cause on ended and rejects with it.
+// value() resolves with the work context's value for probeKey{}.
+func waitWith(ctx context.Context, started chan<- struct{}, ended chan<- error) sandbox.Installer {
+	return sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		if err := vm.Global().Set(context.Background(), "wait", vm.FuncOf("wait", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			return h.Go(ctx, func(ctx context.Context) (any, error) {
+				started <- struct{}{}
+				<-ctx.Done()
+				ended <- context.Cause(ctx)
+				return nil, context.Cause(ctx)
+			}), nil
+		})); err != nil {
+			return err
+		}
+		return vm.Global().Set(context.Background(), "value", vm.FuncOf("value", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			return h.Go(ctx, func(ctx context.Context) (any, error) { return ctx.Value(probeKey{}), nil }), nil
+		}))
+	})
+}
+
+// endedWith returns the cause that waitWith's work sent on ended.
+func endedWith(t *testing.T, ended <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("the work's context did not end")
+		return nil
+	}
+}
+
+func TestHostGoContext(t *testing.T) {
+	leakcheck.Check(t)
+	dir := writeDir(t, map[string]string{"main.js": `
+		export async function waitFor() { try { await wait(); return "fulfilled"; } catch (e) { return e.message; } }
+		export async function valueOf() { return await value(); }
+		export function start() { wait().catch(() => {}); }
+		export function spin() { for (;;) {} }
+		export const ping = () => "pong";
+	`})
+
+	t.Run("caller ends first", func(t *testing.T) {
+		caller, cancel := context.WithCancelCause(context.WithValue(context.Background(), probeKey{}, "the caller's"))
+		defer cancel(nil)
+		started, ended := make(chan struct{}, 1), make(chan error, 1)
+		sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{waitWith(caller, started, ended)}})
+		mustLoad(t, sb, "main.js")
+		if got := call(t, sb, "valueOf"); got != `"the caller's"` {
+			t.Fatalf("valueOf() = %s; the work's context must carry the caller's values", got)
+		}
+		gaveUp := errors.New("the caller gave up")
+		go func() {
+			<-started
+			cancel(gaveUp)
+		}()
+		if got := call(t, sb, "waitFor"); got != `"the caller gave up"` {
+			t.Fatalf("waitFor() = %s; want the promise rejected with the caller's cause", got)
+		}
+		if err := endedWith(t, ended); err != gaveUp {
+			t.Fatalf("the work's context ended with %v, want the caller's cause", err)
+		}
+		if sb.Poisoned() || call(t, sb, "ping") != `"pong"` {
+			t.Fatal("the caller's end left the sandbox unusable")
+		}
+	})
+
+	t.Run("Close ends first", func(t *testing.T) {
+		started, ended := make(chan struct{}, 1), make(chan error, 1)
+		sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{waitWith(context.Background(), started, ended)}})
+		mustLoad(t, sb, "main.js")
+		errc := make(chan error, 1)
+		go func() { _, err := sb.Call(testContext(t), "waitFor"); errc <- err }()
+		<-started
+		sb.Close()
+		if err := endedWith(t, ended); !errors.Is(err, sandbox.ErrClosed) {
+			t.Fatalf("the work's context ended with %v, want ErrClosed", err)
+		}
+		if err := <-errc; !errors.Is(err, sandbox.ErrClosed) {
+			t.Fatalf("waitFor() during Close: err = %v, want ErrClosed", err)
+		}
+	})
+
+	t.Run("poisoning ends first", func(t *testing.T) {
+		started, ended := make(chan struct{}, 1), make(chan error, 1)
+		sb := newSandbox(t, sandbox.Config{
+			Source:  source.Dir(dir),
+			Globals: []sandbox.Installer{waitWith(context.Background(), started, ended)},
+			Limits:  limits.Call{Deadline: 50 * time.Millisecond},
+		})
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "start")
+		<-started
+		if _, err := sb.Call(testContext(t), "spin"); !errors.Is(err, sandbox.ErrDeadline) {
+			t.Fatalf("spin(): err = %v, want ErrDeadline", err)
+		}
+		if err := endedWith(t, ended); !errors.Is(err, sandbox.ErrPoisoned) || !errors.Is(err, sandbox.ErrDeadline) {
+			t.Fatalf("the work's context ended with %v, want the poisoned error", err)
+		}
+	})
+}
+
 func TestDefineModule(t *testing.T) {
 	leakcheck.Check(t)
 	define := func(name string) sandbox.Installer {
@@ -131,8 +239,8 @@ func TestHostGoPanicPoisons(t *testing.T) {
 	leakcheck.Check(t)
 	boom := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
-		return vm.Global().Set(context.Background(), "boom", vm.FuncOf("boom", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
-			return h.Go(func(context.Context) (any, error) { panic("worker bug") }), nil
+		return vm.Global().Set(context.Background(), "boom", vm.FuncOf("boom", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
+			return h.Go(ctx, func(context.Context) (any, error) { panic("worker bug") }), nil
 		}))
 	})
 	dir := writeDir(t, map[string]string{"main.js": `export async function go() { try { await boom(); } catch { return "caught"; } }`})
@@ -154,7 +262,7 @@ func cleanupRecorder(got *[]string, goEnded *bool) sandbox.Installer {
 		return vm.Global().Set(context.Background(), "watch", vm.FuncOf("watch", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
 			var goCtx context.Context
 			ready := make(chan struct{})
-			h.Go(func(ctx context.Context) (any, error) {
+			h.Go(context.Background(), func(ctx context.Context) (any, error) {
 				goCtx = ctx
 				close(ready)
 				<-ctx.Done()
@@ -267,13 +375,14 @@ func TestHostNextTimer(t *testing.T) {
 
 // parkGo installs park(), which starts Host.GoWait work that finishes when
 // release is closed, with a blocked function that reports *blocked, and
-// goSleep(ms), an ordinary Host.Go operation.
+// goSleep(ms), an ordinary Host.Go operation. Both outlive the call that
+// starts them.
 func parkGo(release chan struct{}, blocked *atomic.Bool) sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
 		ctx := context.Background()
 		if err := vm.Global().Set(ctx, "park", vm.FuncOf("park", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
-			return h.GoWait(func(ctx context.Context) (any, error) {
+			return h.GoWait(context.Background(), func(ctx context.Context) (any, error) {
 				select {
 				case <-release:
 					return "released", nil
@@ -286,7 +395,7 @@ func parkGo(release chan struct{}, blocked *atomic.Bool) sandbox.Installer {
 		}
 		return vm.Global().Set(ctx, "goSleep", vm.FuncOf("goSleep", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 			d := time.Duration(args[0].Int()) * time.Millisecond
-			return h.Go(func(ctx context.Context) (any, error) {
+			return h.Go(context.Background(), func(ctx context.Context) (any, error) {
 				select {
 				case <-time.After(d):
 				case <-ctx.Done():

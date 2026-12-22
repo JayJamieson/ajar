@@ -71,7 +71,8 @@ func (r *runner) install(h sandbox.Host) error {
 		if r.kind != "function" {
 			return ekuma.Undefined(), nil
 		}
-		return h.GoWait(func(ctx context.Context) (any, error) {
+		// Not the native's context: that is Load's, which ends before release.
+		return h.GoWait(context.Background(), func(ctx context.Context) (any, error) {
 			select {
 			case <-r.open:
 				return nil, nil
