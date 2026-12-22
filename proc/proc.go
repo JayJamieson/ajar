@@ -18,9 +18,9 @@
 //				return sandbox.Config{}, err
 //			}
 //			return sandbox.Config{
-//				Source:  source.Dir(filepath.Join("hooks", p.Tenant, p.Version)),
-//				Globals: []sandbox.Installer{platform.Core(), inputs},
-//				Limits:  limits.Call{Deadline: time.Second},
+//				Source:      source.Dir(filepath.Join("hooks", p.Tenant, p.Version)),
+//				Globals:     []sandbox.Installer{platform.Core(), inputs},
+//				CallTimeout: time.Second,
 //			}, nil
 //		})
 //		// The program as usual, which makes child sandboxes with:
@@ -33,8 +33,7 @@
 // one at a time in FIFO order, a Call made while Run is active is served
 // between Run's events, a deadline or an ended context poisons a Load or
 // Call but not Run, and errors match sandbox.ErrDeadline, ErrPoisoned,
-// ErrClosed and ErrStalled, with *sandbox.ScriptError and *limits.Error
-// found by errors.As. It differs in these ways:
+// ErrClosed and ErrStalled, with *sandbox.ScriptError found by errors.As. It differs in these ways:
 //
 //   - With Options.Cgroup, a child the kernel kills for going over its
 //     memory limit fails the request it was serving, and every later one,
@@ -43,11 +42,11 @@
 //     ErrPidsLimit instead of ErrMemoryLimit.
 //   - A child that ends for any other reason without Close poisons the
 //     sandbox with an error that matches ErrExited.
-//   - A Load or Call whose context or Limits.Deadline has ended, and whose
+//   - A Load or Call whose context or CallTimeout has ended, and whose
 //     child has not answered Grace later, is killed, so deadlines hold even
 //     when the VM is stuck in Go code. Run is not. A Load or Call made
 //     while Run is active is killed only for its context, not for
-//     Limits.Deadline: it may wait in the child for Run's current event,
+//     CallTimeout: it may wait in the child for Run's current event,
 //     and its deadline starts only after that.
 //   - Context values do not reach the child. A context's cancellation and
 //     deadline do, and an error that a context caused carries the caller's

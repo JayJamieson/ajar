@@ -65,8 +65,7 @@ func TestDefaultGraphExcludesIntl(t *testing.T) {
 			"github.com/JayJamieson/ajar/sandbox",
 			"github.com/JayJamieson/ajar/platform",
 			"github.com/JayJamieson/ajar/clock",
-			"github.com/JayJamieson/ajar/source",
-			"github.com/JayJamieson/ajar/limits")
+			"github.com/JayJamieson/ajar/source")
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=1")
 		out, err := cmd.Output()
 		if err != nil {

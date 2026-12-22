@@ -20,7 +20,7 @@ import (
 
 const module = "github.com/JayJamieson/ajar"
 
-var public = []string{"sandbox", "clock", "host", "platform", "platform/intl", "gostd", "source", "limits", "proc"}
+var public = []string{"sandbox", "clock", "host", "platform", "platform/intl", "gostd", "source", "proc"}
 
 var want = []string{"actors", "geo", "handlers", "hooks", "sharedchan", "supervisor", "tickloop", "workerpool"}
 

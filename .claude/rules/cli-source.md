@@ -12,7 +12,7 @@ paths:
 
 - Only `cli` imports the AWS SDK for Go v2. `source.S3` takes `S3Getter`, a one-method interface, so the library needs no SDK.
 - Only `cli` imports `golang.org/x/term`, for line editing and history in `ajar repl`. Its version is the one `golang.org/x/net` already requires, so adding it moved no other module.
-- `source.TestLibraryGraphExcludesCLIDeps` checks that `sandbox`, `clock`, `platform`, `platform/intl`, `host`, `gostd`, `source`, `limits` and `proc` stay free of both. Add any new library package to that list.
+- `source.TestLibraryGraphExcludesCLIDeps` checks that `sandbox`, `clock`, `platform`, `platform/intl`, `host`, `gostd`, `source` and `proc` stay free of both. Add any new library package to that list.
 - `go.mod` lists the SDK for every consumer, but only programs that import `cli` download and compile it.
 
 ## Sources

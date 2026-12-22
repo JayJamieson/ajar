@@ -12,7 +12,6 @@ import (
 
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/host"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -23,12 +22,12 @@ var ErrClosed = errors.New("actors: system closed")
 
 // Config is what every object's sandbox is built from.
 type Config struct {
-	Store  Store
-	Clock  clock.Clock // alarms and Date, clock.Real() when nil
-	Source source.Source
-	Entry  string      // the module whose exports are the object's methods
-	Limits limits.Call // per message, so a runaway method poisons only its own object
-	Log    *slog.Logger
+	Store       Store
+	Clock       clock.Clock // alarms and Date, clock.Real() when nil
+	Source      source.Source
+	Entry       string        // the module whose exports are the object's methods
+	CallTimeout time.Duration // per message, so a runaway method poisons only its own object
+	Log         *slog.Logger
 }
 
 // System runs one actor per object id. An actor is created by the first
@@ -75,7 +74,7 @@ func NewSystem(cfg Config) *System {
 
 // Send runs method on object id with args and returns the JSON of its result.
 // Messages to one id run one at a time, in the order they arrive. ctx bounds
-// only the wait: once queued, a message runs under the object's limits.
+// only the wait: once queued, a message runs under the object's CallTimeout.
 func (s *System) Send(ctx context.Context, id, method string, args ...json.RawMessage) (json.RawMessage, error) {
 	reply := make(chan result, 1)
 	if err := s.post(ctx, id, message{method: method, args: args, reply: reply}); err != nil {
@@ -279,12 +278,12 @@ func (a *actor) closeSandbox() {
 
 func (s *System) newSandbox(id string) (sandbox.Sandbox, error) {
 	sb, err := sandbox.New(sandbox.Config{
-		Clock:   s.cfg.Clock,
-		Source:  s.cfg.Source,
-		Globals: []sandbox.Installer{platform.Core(), s.storage(id)},
-		Limits:  s.cfg.Limits,
-		Log:     s.cfg.Log,
-		Name:    id,
+		Clock:       s.cfg.Clock,
+		Source:      s.cfg.Source,
+		Globals:     []sandbox.Installer{platform.Core(), s.storage(id)},
+		CallTimeout: s.cfg.CallTimeout,
+		Log:         s.cfg.Log,
+		Name:        id,
 	})
 	if err != nil {
 		return nil, err

@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/hajimehoshi/ekuma"
 )
 
@@ -107,7 +106,7 @@ func (s *sandbox) handle(r *request, v via) {
 		cause = refusal
 	}
 	if s.rec != nil {
-		s.rec.request(r, v, s.cfg.Limits.Deadline, cause)
+		s.rec.request(r, v, s.cfg.CallTimeout, cause)
 	}
 	defer func() {
 		switch {
@@ -236,10 +235,10 @@ func (s *sandbox) runCleanups() {
 }
 
 // callContext derives the context of a Load or Call: ctx, ended by Close or
-// poisoning, with limits.Call.Deadline starting now and a fresh limits.Budget.
+// poisoning, with Config.CallTimeout starting now.
 func (s *sandbox) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := s.runContext(limits.NewContext(ctx, limits.NewBudget(s.cfg.Limits)))
-	if d := s.cfg.Limits.Deadline; d > 0 && s.rep == nil { // a replay ends calls where the journal says
+	ctx, cancel := s.runContext(ctx)
+	if d := s.cfg.CallTimeout; d > 0 && s.rep == nil { // a replay ends calls where the journal says
 		var cancelT context.CancelFunc
 		ctx, cancelT = context.WithDeadlineCause(ctx, time.Now().Add(d), ErrDeadline)
 		return ctx, func() { cancelT(); cancel() }

@@ -177,7 +177,7 @@ var contracts = []struct {
 			t.Fatal("a missing module poisoned the sandbox")
 		}
 	}},
-	{"Limits.Deadline", func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {
+	{"CallTimeout", func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {
 		sb := newSandbox(params{Deadline: 50 * time.Millisecond})
 		sbtest.Load(t, sb, "main.js")
 		_, err := sb.Call(sbtest.Context(t), "spin")

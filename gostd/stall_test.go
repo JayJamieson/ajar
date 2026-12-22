@@ -14,7 +14,6 @@ import (
 	"github.com/JayJamieson/ajar/gostd"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/internal/sbtest"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
@@ -205,7 +204,7 @@ func TestRunIdlesOnSelfDeadlock(t *testing.T) {
 func TestChannelWaitIsNotDetected(t *testing.T) {
 	leakcheck.Check(t)
 	sb := newGo(t, gostd.Options{}, `export async function recv() { await go.chan().recv(); }`,
-		func(c *sandbox.Config) { c.Limits = limits.Call{Deadline: 100 * time.Millisecond} })
+		func(c *sandbox.Config) { c.CallTimeout = 100 * time.Millisecond })
 	if _, err := sb.Call(sbtest.Context(t), "recv"); !errors.Is(err, sandbox.ErrDeadline) {
 		t.Fatalf("recv on a channel nothing sends to: err = %v, want ErrDeadline", err)
 	}

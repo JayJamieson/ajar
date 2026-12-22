@@ -219,11 +219,11 @@ func (c *command) newSandbox(edit func(*sandbox.Config), extra ...sandbox.Instal
 		globals = append(globals, m)
 	}
 	cfg := sandbox.Config{
-		Source:  src,
-		Globals: append(globals, extra...),
-		Limits:  c.cfg.limits(),
-		Log:     slog.New(&consoleHandler{stdout: c.stdout, stderr: c.stderr}),
-		Name:    "ajar",
+		Source:      src,
+		Globals:     append(globals, extra...),
+		CallTimeout: c.cfg.callTimeout(),
+		Log:         slog.New(&consoleHandler{stdout: c.stdout, stderr: c.stderr}),
+		Name:        "ajar",
 	}
 	if edit != nil {
 		edit(&cfg)

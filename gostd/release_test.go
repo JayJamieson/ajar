@@ -13,7 +13,6 @@ import (
 	"github.com/JayJamieson/ajar/gostd"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/internal/sbtest"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
@@ -33,7 +32,7 @@ func TestSelectAfterEndsWithSandbox(t *testing.T) {
 		t.Fatalf("Close took %v with a pending select on after", d)
 	}
 
-	sb = newGo(t, gostd.Options{}, script, func(c *sandbox.Config) { c.Limits = limits.Call{Deadline: 50 * time.Millisecond} })
+	sb = newGo(t, gostd.Options{}, script, func(c *sandbox.Config) { c.CallTimeout = 50 * time.Millisecond })
 	sbtest.Call(t, sb, "wait")
 	start = time.Now()
 	if _, err := sb.Call(sbtest.Context(t), "spin"); !errors.Is(err, sandbox.ErrDeadline) {

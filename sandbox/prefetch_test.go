@@ -173,10 +173,10 @@ func TestCloseDuringSlowEntryFetch(t *testing.T) {
 func TestDeadlineDuringSlowEntryFetch(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		limit  time.Duration // Limits.Deadline
+		limit  time.Duration // CallTimeout
 		ctxTTL time.Duration // the Load's own context
 	}{
-		{"Limits.Deadline", 50 * time.Millisecond, 0},
+		{"CallTimeout", 50 * time.Millisecond, 0},
 		{"context deadline", 0, 50 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,7 +184,7 @@ func TestDeadlineDuringSlowEntryFetch(t *testing.T) {
 			src := &slowSource{files: ticking, slow: map[string]time.Duration{"slow.js": 0}, opened: make(chan string, 1)}
 			var journal bytes.Buffer
 			cfg := sandbox.Config{Source: src, Journal: &journal}
-			cfg.Limits.Deadline = tc.limit
+			cfg.CallTimeout = tc.limit
 			sb := newSandbox(t, cfg)
 			ctx := testContext(t)
 			if tc.ctxTTL > 0 {

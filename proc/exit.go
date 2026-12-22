@@ -19,7 +19,7 @@ type Reason int
 const (
 	// Closed: the program called Close.
 	Closed Reason = iota + 1
-	// Poisoned: the sandbox was poisoned, by its Limits.Deadline, a
+	// Poisoned: the sandbox was poisoned, by its CallTimeout, a
 	// stall or a host panic, so the child shut down. Exit.Err says which.
 	Poisoned
 	// Killed: the parent killed the child, because a Load or Call did not

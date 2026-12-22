@@ -111,7 +111,7 @@ func (p *Pool) build(ctx context.Context) (sandbox.Sandbox, error) {
 }
 
 // Close makes every later and waiting Call fail, waits for the calls in flight
-// to return their sandboxes, and closes every sandbox. Limits.Deadline bounds
+// to return their sandboxes, and closes every sandbox. CallTimeout bounds
 // that wait. Close is idempotent.
 func (p *Pool) Close() error {
 	p.closeOnce.Do(func() {

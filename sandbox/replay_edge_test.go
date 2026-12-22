@@ -16,43 +16,34 @@ import (
 	"time"
 
 	"github.com/JayJamieson/ajar/gostd"
-	"github.com/JayJamieson/ajar/host"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
 )
 
-// TestReplayChargesHostResultBytes records a call that a host
-// function's result pushes over Limits.MaxBridgeBytes. The replay never runs
-// the Host.Go work that charged those bytes, and still replays the limit
-// error.
-func TestReplayChargesHostResultBytes(t *testing.T) {
+// TestReplayOfAv020Journal replays a journal whose header carries v0.2.0's
+// limits. Without budgets it replays. With one it fails and says why.
+func TestReplayOfAv020Journal(t *testing.T) {
 	leakcheck.Check(t)
 	ctx := testContext(t)
-	big := strings.Repeat("x", 1000)
-	kv := host.NewModule("app:kv").Func("get", host.Fn(func(context.Context, struct{}) (string, error) { return big, nil }))
-	cfg := sandbox.Config{
-		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`import { get } from "app:kv"; export async function f() { return await get(); }`)}}),
-		Globals: []sandbox.Installer{kv},
-		Limits:  limits.Call{MaxBridgeBytes: 1500},
-	}
-	var callErr error
+	cfg := sandbox.Config{Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { return 1; }`)}})}
 	journal := record(t, cfg, func(sb sandbox.Sandbox) {
 		mustLoad(t, sb, "main.js")
-		_, callErr = sb.Call(ctx, "f")
+		if _, err := sb.Call(ctx, "f"); err != nil {
+			t.Fatal(err)
+		}
 	})
-	if _, ok := errors.AsType[*limits.Error](callErr); !ok {
-		t.Fatalf("recorded f() = %v; want a *limits.Error (the 1002-byte result counted twice is over 1500)", callErr)
+	withLimits := func(limits string) []byte {
+		return bytes.Replace(journal, []byte(`"k":"hdr",`), []byte(`"k":"hdr","limits":`+limits+`,`), 1)
 	}
-	outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
-	if err != nil {
-		t.Errorf("Replay of an unchanged run: %.200s...", err)
+	if _, err := sandbox.Replay(ctx, cfg, bytes.NewReader(withLimits(`{"Deadline":50000000,"MaxHostCalls":0,"MaxBridgeBytes":0}`))); err != nil {
+		t.Errorf("Replay of a v0.2.0 journal without budgets: %v", err)
 	}
-	if len(outcomes) == 2 {
-		t.Logf("replayed f() = %.20s... %v", outcomes[1].Result, outcomes[1].Err)
+	_, err := sandbox.Replay(ctx, cfg, bytes.NewReader(withLimits(`{"Deadline":0,"MaxHostCalls":3,"MaxBridgeBytes":0}`)))
+	if err == nil || !strings.Contains(err.Error(), "MaxHostCalls 3") || !strings.Contains(err.Error(), "removed") {
+		t.Errorf("Replay of a v0.2.0 journal with a budget returned %v, want an error naming the removed budget", err)
 	}
 }
 
@@ -105,9 +96,9 @@ func TestBlockingJournalDoesNotBlockTheSandbox(t *testing.T) {
 	}
 	defer unblock()
 	sb, err := sandbox.New(sandbox.Config{
-		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export {};`)}}),
-		Limits:  limits.Call{Deadline: 50 * time.Millisecond},
-		Journal: w,
+		Source:      source.FS(fstest.MapFS{"main.js": {Data: []byte(`export {};`)}}),
+		CallTimeout: 50 * time.Millisecond,
+		Journal:     w,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -154,16 +145,16 @@ func flagger(on *atomic.Bool) sandbox.Installer {
 }
 
 // TestReplayStopsPastTheRecordedDeadline records a call that returns at
-// once under a 100ms Limits.Deadline. In the replay an unjournaled native
+// once under a 100ms CallTimeout. In the replay an unjournaled native
 // makes it spin, and Replay reports a Divergence soon after the recorded
 // deadline.
 func TestReplayStopsPastTheRecordedDeadline(t *testing.T) {
 	leakcheck.Check(t)
 	var on atomic.Bool
 	cfg := sandbox.Config{
-		Source:  source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { while (flag()) {} return 1; }`)}}),
-		Globals: []sandbox.Installer{flagger(&on)},
-		Limits:  limits.Call{Deadline: 100 * time.Millisecond},
+		Source:      source.FS(fstest.MapFS{"main.js": {Data: []byte(`export function f() { while (flag()) {} return 1; }`)}}),
+		Globals:     []sandbox.Installer{flagger(&on)},
+		CallTimeout: 100 * time.Millisecond,
 	}
 	journal := record(t, cfg, func(sb sandbox.Sandbox) {
 		mustLoad(t, sb, "main.js")

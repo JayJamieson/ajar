@@ -36,7 +36,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -45,9 +44,9 @@ import (
 func main() {
 	ctx := context.Background()
 	sb, err := sandbox.New(sandbox.Config{
-		Source:  source.Dir("scripts"),
-		Globals: []sandbox.Installer{platform.Core()},
-		Limits:  limits.Call{Deadline: time.Second},
+		Source:      source.Dir("scripts"),
+		Globals:     []sandbox.Installer{platform.Core()},
+		CallTimeout: time.Second,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -123,7 +122,7 @@ The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `aj
 - **Typed host modules.** `host.NewModule` turns Go functions into an importable module. Arguments and results cross as JSON, and `.d.ts` declarations are generated from the same Go types.
 - **Go primitives for scripts.** `gostd` gives scripts Go channels, slices, maps, mutexes, semaphores, `RWMutex`, `WaitGroup`, `Once` and contexts, and lets Go share its own with a sandbox. Everything a sandbox holds is released when it closes.
 - **Module sources.** A directory, any `fs.FS` such as `embed.FS`, or S3. Compiled modules are cached and shared across sandboxes.
-- **Limits.** A deadline, a host-call count and a byte budget per call, and allocation limits for `gostd`.
+- **Limits.** A timeout per call, and allocation limits for `gostd`.
 - **Child processes.** `proc` runs a sandbox in a child process with a hard memory limit on Linux, behind the same `sandbox.Sandbox` interface.
 - **Record and replay.** A sandbox can record a run to a journal, and `sandbox.Replay` repeats it and reports the first difference.
 - **Determinism.** Inject a fake clock and a seeded random source, and the same inputs give the same run.

@@ -23,7 +23,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 )
@@ -54,7 +53,7 @@ type report struct {
 // clock, writing each step to w.
 func run(ctx context.Context, w io.Writer, deadline, alarmDelay time.Duration) (report, error) {
 	var rep report
-	sys, err := newCounters(Config{Limits: limits.Call{Deadline: deadline}})
+	sys, err := newCounters(Config{CallTimeout: deadline})
 	if err != nil {
 		return rep, err
 	}

@@ -25,10 +25,10 @@ import (
 	mrand "math/rand/v2"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/safelog"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
 )
@@ -40,10 +40,14 @@ type Config struct {
 	Rand    io.Reader     // Math.random, crypto/rand if nil. A Rand that is also a math/rand/v2 Source is used directly.
 	Source  source.Source // resolves the entry module and its imports
 	Globals []Installer   // run in order on the fresh VM, and nothing else is installed (see platform.Core)
-	Limits  limits.Call
-	Log     *slog.Logger // console output, slog.Default() if nil. A record whose handler panics is dropped, and the first such panic is reported on os.Stderr.
-	Cache   *Cache       // compiled modules, the process-wide cache if nil
-	Name    string       // value of the "sandbox" attribute on console records, an assigned id if empty
+	Log     *slog.Logger  // console output, slog.Default() if nil. A record whose handler panics is dropped, and the first such panic is reported on os.Stderr.
+	Cache   *Cache        // compiled modules, the process-wide cache if nil
+	Name    string        // value of the "sandbox" attribute on console records, an assigned id if empty
+
+	// CallTimeout bounds the wall time of each Load and Call. A Load or Call
+	// still running when it ends returns ErrDeadline and poisons the
+	// sandbox. Run is not bounded. Zero means no bound.
+	CallTimeout time.Duration
 
 	// Journal, if set, receives a record of the run that Replay can repeat:
 	// the requests the owner goroutine served and in what order, every clock
@@ -93,7 +97,7 @@ type Sandbox interface {
 }
 
 var (
-	// ErrDeadline reports that a call ran past limits.Call.Deadline or its
+	// ErrDeadline reports that a call ran past Config.CallTimeout or its
 	// context's deadline. The sandbox is poisoned afterwards.
 	ErrDeadline = errors.New("sandbox: deadline exceeded")
 	// ErrPoisoned matches every error from a poisoned sandbox, including the
@@ -181,7 +185,7 @@ func newSandbox(cfg Config, rep *replayer) (*sandbox, error) {
 	if rep != nil {
 		s.rep, rep.s = rep, s
 	} else if cfg.Journal != nil {
-		rec, err := newRecorder(cfg.Journal, cfg.Name, &cfg.Limits)
+		rec, err := newRecorder(cfg.Journal, cfg.Name)
 		if err != nil {
 			return nil, err
 		}

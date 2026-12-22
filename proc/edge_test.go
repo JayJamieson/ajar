@@ -203,7 +203,7 @@ func TestBigExceptionKeepsItsType(t *testing.T) {
 	})
 }
 
-// Limits.Deadline starts when a call leaves the sandbox's queue, in a child
+// CallTimeout starts when a call leaves the sandbox's queue, in a child
 // as in-process, so a Call made while Run serves a slow timer callback
 // succeeds.
 func TestDeadlineStartsAfterRunServesAnEvent(t *testing.T) {
@@ -223,7 +223,7 @@ func TestDeadlineStartsAfterRunServesAnEvent(t *testing.T) {
 	})
 }
 
-// A Limits.Deadline of math.MaxInt64 works in a child as it does
+// A CallTimeout of math.MaxInt64 works in a child as it does
 // in-process.
 func TestHugeDeadlineWorks(t *testing.T) {
 	bothModes(t, proc.Options{}, func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {

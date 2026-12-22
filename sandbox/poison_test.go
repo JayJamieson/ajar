@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/JayJamieson/ajar/internal/leakcheck"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 )
@@ -23,7 +22,7 @@ func TestDeadlinePoisonReplace(t *testing.T) {
 		export function spin() { while (true) {} }
 		export function ok(x) { return { ok: x }; }
 	`})
-	cfg := sandbox.Config{Source: source.Dir(dir), Limits: limits.Call{Deadline: 100 * time.Millisecond}}
+	cfg := sandbox.Config{Source: source.Dir(dir), CallTimeout: 100 * time.Millisecond}
 	sb := newSandbox(t, cfg)
 	mustLoad(t, sb, "main.js")
 	ctx := testContext(t)

@@ -60,7 +60,7 @@ type Sandbox struct {
 	killReason error               // why the parent killed the child, if it did
 
 	// Owned by the reader goroutine.
-	deadline time.Duration // the child's Limits.Deadline, from its ready frame
+	deadline time.Duration // the child's CallTimeout, from its ready frame
 	isReady  bool
 }
 
@@ -632,7 +632,7 @@ func formatBytes(n int64) string {
 	return strconv.FormatInt(n, 10) + " bytes"
 }
 
-// saturatingAdd adds two positive durations, so that a Limits.Deadline such
+// saturatingAdd adds two positive durations, so that a CallTimeout such
 // as math.MaxInt64 means a kill that never comes, not one that is due now.
 func saturatingAdd(a, b time.Duration) time.Duration {
 	if a > math.MaxInt64-b {

@@ -55,7 +55,7 @@ func TestUnansweredCallIsKilledAtGrace(t *testing.T) {
 	mine := errors.New("the caller gave up")
 	for _, tc := range []struct {
 		name     string
-		deadline time.Duration // Limits.Deadline
+		deadline time.Duration // CallTimeout
 		ctx      func() (context.Context, context.CancelFunc)
 		want     error
 	}{
@@ -67,7 +67,7 @@ func TestUnansweredCallIsKilledAtGrace(t *testing.T) {
 			t := time.AfterFunc(100*time.Millisecond, func() { cancel(mine) })
 			return ctx, func() { t.Stop(); cancel(nil) }
 		}, mine},
-		{"Limits.Deadline", 100 * time.Millisecond, func() (context.Context, context.CancelFunc) {
+		{"CallTimeout", 100 * time.Millisecond, func() (context.Context, context.CancelFunc) {
 			return context.WithCancel(context.Background())
 		}, sandbox.ErrDeadline},
 	} {

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/internal/sbtest"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -46,8 +44,8 @@ func TestWireErrorRoundTrip(t *testing.T) {
 			panic("host bug")
 		}))
 	})
-	newSB := func(t *testing.T, lim limits.Call, entry string) sandbox.Sandbox {
-		sb := sbtest.New(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{platform.Core(), panicky}, Limits: lim})
+	newSB := func(t *testing.T, timeout time.Duration, entry string) sandbox.Sandbox {
+		sb := sbtest.New(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{platform.Core(), panicky}, CallTimeout: timeout})
 		if entry != "" {
 			sbtest.Load(t, sb, entry)
 		}
@@ -77,12 +75,12 @@ func TestWireErrorRoundTrip(t *testing.T) {
 		callers  map[uint64]error         // the causes of the parent's request contexts
 		wantText string                   // "" means the child's text
 		wantIs   []error
-		wantAs   any // a *sandbox.ScriptError or *limits.Error the decoded error must hold, field for field
+		wantAs   any // a *sandbox.ScriptError the decoded error must hold, field for field
 	}{
 		{
 			name: "script error",
 			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{}, "main.js"), sbtest.Context(t), "boom")
+				return call(t, newSB(t, 0, "main.js"), sbtest.Context(t), "boom")
 			},
 			wantAs: &sandbox.ScriptError{Name: "TypeError", Message: "boom"},
 		},
@@ -94,23 +92,23 @@ func TestWireErrorRoundTrip(t *testing.T) {
 		{
 			name: "stalled",
 			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{}, "main.js"), sbtest.Context(t), "hang")
+				return call(t, newSB(t, 0, "main.js"), sbtest.Context(t), "hang")
 			},
 			wantIs: []error{sandbox.ErrStalled},
 		},
 		{
 			name: "closed",
 			child: func(t *testing.T) error {
-				sb := newSB(t, limits.Call{}, "main.js")
+				sb := newSB(t, 0, "main.js")
 				sb.Close()
 				return call(t, sb, sbtest.Context(t), "echo")
 			},
 			wantIs: []error{sandbox.ErrClosed},
 		},
 		{
-			name: "poisoned by Limits.Deadline",
+			name: "poisoned by CallTimeout",
 			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{Deadline: 20 * time.Millisecond}, "main.js"), sbtest.Context(t), "spin")
+				return call(t, newSB(t, 20*time.Millisecond, "main.js"), sbtest.Context(t), "spin")
 			},
 			wantText: "sandbox: poisoned: sandbox: deadline exceeded",
 			wantIs:   []error{sandbox.ErrPoisoned, sandbox.ErrDeadline},
@@ -118,7 +116,7 @@ func TestWireErrorRoundTrip(t *testing.T) {
 		{
 			name: "poisoned by the caller's context, with the caller's own cause",
 			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{}, "main.js"), endedBy(t, &parentContext{id: 7}), "sleepy")
+				return call(t, newSB(t, 0, "main.js"), endedBy(t, &parentContext{id: 7}), "sleepy")
 			},
 			callers:  map[uint64]error{7: mine},
 			wantText: "sandbox: poisoned: the caller's own cause",
@@ -127,7 +125,7 @@ func TestWireErrorRoundTrip(t *testing.T) {
 		{
 			name: "poisoned by the caller's context deadline",
 			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{}, "main.js"), endedBy(t, &parentContext{id: 7}), "spin")
+				return call(t, newSB(t, 0, "main.js"), endedBy(t, &parentContext{id: 7}), "spin")
 			},
 			callers:  map[uint64]error{7: context.DeadlineExceeded},
 			wantText: "sandbox: poisoned: sandbox: deadline exceeded",
@@ -136,36 +134,29 @@ func TestWireErrorRoundTrip(t *testing.T) {
 		{
 			name: "Run ended by the caller's context",
 			child: func(t *testing.T) error {
-				return newSB(t, limits.Call{}, "pending.js").Run(endedBy(t, &parentContext{id: 3}))
+				return newSB(t, 0, "pending.js").Run(endedBy(t, &parentContext{id: 3}))
 			},
 			callers:  map[uint64]error{3: context.Canceled},
 			wantText: context.Canceled.Error(),
 			wantIs:   []error{context.Canceled},
 		},
 		{
-			name: "limit",
-			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{MaxBridgeBytes: 10}, "main.js"), sbtest.Context(t), "echo", json.RawMessage(`"`+strings.Repeat("x", 20)+`"`))
-			},
-			wantAs: &limits.Error{Limit: limits.BridgeBytes, Max: 10},
-		},
-		{
 			name: "missing module",
 			child: func(t *testing.T) error {
-				return newSB(t, limits.Call{}, "").Load(sbtest.Context(t), "missing.js")
+				return newSB(t, 0, "").Load(sbtest.Context(t), "missing.js")
 			},
 			wantIs: []error{fs.ErrNotExist},
 		},
 		{
 			name: "other",
 			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{}, ""), sbtest.Context(t), "echo")
+				return call(t, newSB(t, 0, ""), sbtest.Context(t), "echo")
 			},
 		},
 		{
 			name: "poisoned by a host panic",
 			child: func(t *testing.T) error {
-				return call(t, newSB(t, limits.Call{}, "main.js"), sbtest.Context(t), "panics")
+				return call(t, newSB(t, 0, "main.js"), sbtest.Context(t), "panics")
 			},
 			wantIs: []error{sandbox.ErrPoisoned},
 		},
@@ -215,11 +206,6 @@ func TestWireErrorRoundTrip(t *testing.T) {
 				childSE, _ := errors.AsType[*sandbox.ScriptError](childErr)
 				if *se != *childSE || se.Name != want.Name || se.Message != want.Message {
 					t.Errorf("ScriptError = %+v, want %+v", *se, *childSE)
-				}
-			case *limits.Error:
-				le, ok := errors.AsType[*limits.Error](got)
-				if !ok || !reflect.DeepEqual(le, want) {
-					t.Errorf("limits.Error = %+v, want %+v", le, want)
 				}
 			}
 		})

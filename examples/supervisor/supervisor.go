@@ -11,7 +11,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/proc"
 	"github.com/JayJamieson/ajar/sandbox"
@@ -27,9 +26,9 @@ const deadline = 200 * time.Millisecond
 // build is the child's Builder. It runs in the child process.
 func build(json.RawMessage) (sandbox.Config, error) {
 	return sandbox.Config{
-		Source:  source.FS(actorFiles),
-		Globals: []sandbox.Installer{platform.Core()},
-		Limits:  limits.Call{Deadline: deadline},
+		Source:      source.FS(actorFiles),
+		Globals:     []sandbox.Installer{platform.Core()},
+		CallTimeout: deadline,
 	}, nil
 }
 

@@ -60,7 +60,7 @@ type runner struct {
 
 // install defines "ajar:run". begin, given a function's type, returns a
 // promise that settles once release is called, so the entry function starts
-// in a step of Run and never inside Load, with Load's deadline and budget.
+// in a step of Run and never inside Load, with Load's deadline.
 // Until then the promise is GoWait work that reports itself blocked, so it
 // does not hide a stalled top-level await. exit keeps an integer status from
 // 0 to 255.

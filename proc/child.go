@@ -23,7 +23,7 @@ import (
 // each Run on its own goroutine, and replies go out under one write lock.
 type server struct {
 	sb       sandbox.Sandbox
-	deadline time.Duration // the sandbox's Limits.Deadline
+	deadline time.Duration // the sandbox's CallTimeout
 
 	wmu sync.Mutex
 	out io.Writer
@@ -93,7 +93,7 @@ func serveChild(build Builder) int {
 		s.send(fromChild{Op: opReady, Err: encodeError(err)})
 		return 1
 	}
-	s.deadline = cfg.Limits.Deadline
+	s.deadline = cfg.CallTimeout
 	s.send(fromChild{Op: opReady, Deadline: s.deadline})
 
 	dispatched := make(chan struct{})
@@ -248,7 +248,7 @@ func (s *server) dispatch() {
 }
 
 // started tells the parent that a Load or Call has left the queue, so the
-// parent can kill a child that misses Limits.Deadline by Grace. It sends
+// parent can kill a child that misses its CallTimeout by Grace. It sends
 // nothing when there is no deadline. It also sends nothing while a Run is in
 // flight, because the request then waits in the sandbox for Run's current
 // event, and its deadline starts after that.

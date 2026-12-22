@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JayJamieson/ajar/host"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -205,10 +204,10 @@ func (h *Hooks) build(ctx context.Context, t Tenant, v Version) (sandbox.Sandbox
 		return nil, err
 	}
 	sb, err := sandbox.New(sandbox.Config{
-		Source:  source.FS(code),
-		Globals: []sandbox.Installer{platform.Core(), shopModule(h.shops[t])},
-		Limits:  limits.Call{Deadline: h.deadline},
-		Name:    string(t) + "@" + string(v),
+		Source:      source.FS(code),
+		Globals:     []sandbox.Installer{platform.Core(), shopModule(h.shops[t])},
+		CallTimeout: h.deadline,
+		Name:        string(t) + "@" + string(v),
 	})
 	if err != nil {
 		return nil, err
