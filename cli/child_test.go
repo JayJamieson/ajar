@@ -144,7 +144,7 @@ func TestRunInAChildOutOfMemory(t *testing.T) {
 		setInterval(() => { for (let i = 0; i < 8; i++) hoard.push(new Array(1e6).fill(i)); }, 1);
 	`})
 	code, out, errOut := ajar(t, dir, nil, "run", "-memory", "64M")
-	if code != 1 || !strings.HasSuffix(errOut, "ajar: killed: out of memory (memory.max 64 MiB)\n") {
+	if code != 137 || !strings.HasSuffix(errOut, "ajar: killed: out of memory (memory.max 64 MiB)\n") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }

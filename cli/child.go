@@ -168,17 +168,20 @@ func (c *command) newChild(p *runParams, l *limits) (sandbox.Sandbox, error) {
 func (c *command) runError(sb sandbox.Sandbox, err error, l *limits) int {
 	if child, ok := sb.(*proc.Sandbox); ok && errors.Is(err, proc.ErrExited) {
 		<-child.Done()
-		c.died(child.Exit(), l)
-		return 1
+		return c.died(child.Exit(), l)
 	}
 	return c.scriptError(err)
 }
 
-// died prints one line saying how the child ended.
-func (c *command) died(ex *proc.Exit, l *limits) {
+// died prints one line saying how the child ended and returns the exit
+// status. A memory kill is 137, 128 plus SIGKILL, as a shell or Docker
+// reports it. A pids death is the Go runtime giving up, not a kill, so it
+// is 1 like any other death.
+func (c *command) died(ex *proc.Exit, l *limits) int {
 	switch ex.Reason {
 	case proc.OutOfMemory:
 		fmt.Fprintf(c.stderr, "ajar: killed: out of memory (memory.max %s)\n", formatSize(int64(l.memory)))
+		return 137
 	case proc.PidsLimit:
 		fmt.Fprintf(c.stderr, "ajar: died: out of threads (pids.max %d): %s\n", l.pids, ex.Fatal)
 	case proc.Crashed:
@@ -186,4 +189,5 @@ func (c *command) died(ex *proc.Exit, l *limits) {
 	default:
 		fmt.Fprintf(c.stderr, "ajar: %s: %v\n", ex.Reason, ex.Err)
 	}
+	return 1
 }

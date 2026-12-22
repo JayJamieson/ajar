@@ -146,8 +146,8 @@ A limit of 0 means none.
   -cgroup-parent path   the delegated cgroup to make its cgroup in
                         (default $AJAR_CGROUP_PARENT, else the cgroup this
                         process is alone in, such as a systemd-run scope)
-A child the kernel kills for its memory, or that dies, ends ajar with
-status 1 and one line saying why.
+A child the kernel kills for its memory ends ajar with status 137, and one
+that dies for another reason with status 1, each with one line saying why.
 `
 
 // Run runs one command line, writing to stdout and stderr, and returns the
