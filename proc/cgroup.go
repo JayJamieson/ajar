@@ -35,7 +35,9 @@ type Cgroup struct {
 	// missing.
 	Parent string
 	// Memory is memory.max in bytes. The kernel counts the pages the child
-	// touches, page cache included. A child that goes over it is killed,
+	// writes, page cache included, not the address space it maps. A large
+	// allocation that is never written may still count, because the Go
+	// runtime zeroes it when it reuses freed heap pages. A child that goes over it is killed,
 	// with every process it started, and fails with ErrMemoryLimit.
 	// memory.swap.max is 0, so the child cannot swap instead.
 	Memory int64

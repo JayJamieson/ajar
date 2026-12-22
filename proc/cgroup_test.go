@@ -92,7 +92,6 @@ export function count() { return ++n; }
 export async function getPid() { return await pid(); }
 export function info() { return runtimeInfo(); }
 export function hungry() { const a = []; for (;;) a.push(new Array(1e6).fill(1)); }
-export function untouched(n) { return new Uint8Array(n).length; }
 export function written(n) { return new Uint8Array(n).fill(1).length; }
 export function helper(sec) { return spawn(sec); }
 export function bigHelper(mib) { return hog(mib); }
@@ -212,13 +211,38 @@ func TestHungryChildIsKilled(t *testing.T) {
 	}
 }
 
-// One large allocation costs memory.max only once its pages are written.
-func TestCgroupCountsTouchedPages(t *testing.T) {
+// memory.max counts the pages a child has written, not the address space it
+// has mapped. A child whose mappings are far larger than the limit serves
+// calls, and one that writes more than the limit is killed.
+//
+// The test does not check that a large allocation the script never writes
+// is free. The Go runtime zeroes a new large span in full when part of it
+// reuses heap pages freed earlier, which depends on what the GC freed
+// before. A 256 MiB Uint8Array the script never wrote was charged in full in
+// 4 of 300 runs, and in 15 of 300 under -race.
+func TestCgroupCountsWrittenPages(t *testing.T) {
 	noCgroupLeaks(t)
 	dir := cgroupScripts(t)
-	sb := cgroupChild(t, dir, proc.Cgroup{Memory: 128 << 20}, proc.Options{})
-	if got := sbtest.Call(t, sb, "untouched", 256<<20); got != strconv.Itoa(256<<20) {
-		t.Errorf("untouched(256 MiB) = %s", got)
+	const limit = 64 << 20
+	sb := cgroupChild(t, dir, proc.Cgroup{Memory: limit}, proc.Options{})
+	status, err := os.ReadFile("/proc/" + sbtest.Call(t, sb, "getPid") + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vmSize int64
+	for line := range strings.Lines(string(status)) {
+		if rest, ok := strings.CutPrefix(line, "VmSize:"); ok {
+			fmt.Sscan(rest, &vmSize)
+			vmSize <<= 10
+		}
+	}
+	if vmSize < 4*limit {
+		t.Errorf("VmSize %d MiB; want a child that maps far more than memory.max %d MiB", vmSize>>20, limit>>20)
+	}
+	for i := range 3 {
+		if got := sbtest.Call(t, sb, "count"); got != strconv.Itoa(i+1) {
+			t.Errorf("count() = %s, want %d", got, i+1)
+		}
 	}
 	sb = cgroupChild(t, dir, proc.Cgroup{Memory: 128 << 20}, proc.Options{})
 	if _, err := sb.Call(sbtest.Context(t), "written", sbtest.Args(t, 256<<20)...); !errors.Is(err, proc.ErrMemoryLimit) {
