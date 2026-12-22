@@ -10,7 +10,8 @@
 // Every sandbox the commands create installs the platform globals, "ajar:go"
 // and the host modules given to WithModules. The project's ajar.json, read
 // from the working directory or the directory given with -C, sets the
-// source, the entry module, the limits and which files are tests.
+// source, the entry module and function, the limits and which files are
+// tests.
 package cli
 
 import (
@@ -68,7 +69,9 @@ func Main(opts ...Option) {
 const usage = `usage: ajar [-C dir] <command> [arguments]
 
 Commands:
-  run [entry]                  load the entry module and run until nothing is pending
+  run [-export fn] [entry] [-- args...]
+                               load the entry module, call its main (or fn) with
+                               args, and run until nothing is pending
   call <file> <fn> [json args] call an exported function; args is a JSON array
   check                        parse the entry and test files and resolve their imports
   types [-o dir]               write .d.ts files for the globals and modules (default dir: types)
@@ -189,31 +192,6 @@ func (c *command) scriptError(err error) int {
 		return 1
 	}
 	return c.fail(err)
-}
-
-func (c *command) run(args []string) int {
-	entry := c.cfg.Entry
-	switch len(args) {
-	case 0:
-	case 1:
-		entry = args[0]
-	default:
-		return c.usageError("run takes at most one entry module")
-	}
-	start := time.Now()
-	sb, err := c.newSandbox(nil)
-	if err != nil {
-		return c.fail(err)
-	}
-	defer sb.Close()
-	if err := sb.Load(c.ctx, entry); err != nil {
-		return c.scriptError(err)
-	}
-	if err := sb.Run(c.ctx); err != nil {
-		return c.scriptError(err)
-	}
-	fmt.Fprintf(c.stderr, "exit 0 · idle · %s\n", time.Since(start).Round(time.Millisecond))
-	return 0
 }
 
 func (c *command) call(args []string) int {

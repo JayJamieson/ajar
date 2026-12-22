@@ -28,7 +28,10 @@ type config struct {
 		Dir string          `json:"dir"`
 		S3  json.RawMessage `json:"s3,omitempty"`
 	} `json:"source"`
-	Entry  string `json:"entry"`
+	Entry string `json:"entry"`
+	Run   struct {
+		Export string `json:"export"` // the function ajar run calls, main if empty
+	} `json:"run"`
 	Limits struct {
 		DeadlineMs  int `json:"deadlineMs"`
 		HostCalls   int `json:"hostCalls"`
