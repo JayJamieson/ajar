@@ -180,7 +180,6 @@ export function corruptPipe() { corrupt(); }
 export function big(n) { return "x".repeat(n); }
 export function say(msg) { console.warn(msg); return msg; }
 export function forge(line, code) { stderr(line); exit(code); }
-export function bury(line) { stderr(line); hungry(); }
 `
 
 // writeScripts writes the tests' modules into a new directory.

@@ -74,11 +74,10 @@ var _ sandbox.Sandbox = (*child)(nil)
 // ready frame.
 func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, error) {
 	init, err := marshalFrame(toChild{
-		Op:          opInit,
-		Name:        opts.Name,
-		MemoryLimit: opts.MemoryLimit,
-		Grace:       opts.Grace,
-		LogLevel:    minLevel(opts.Log),
+		Op:       opInit,
+		Name:     opts.Name,
+		Grace:    opts.Grace,
+		LogLevel: minLevel(opts.Log),
 	}, opts.Params)
 	if err != nil {
 		return nil, err
@@ -505,7 +504,6 @@ func (c *child) finish() {
 			reason: c.killReason,
 			state:  c.cmd.ProcessState.String(),
 			fatal:  fatal,
-			memory: c.killReason == nil && c.opts.MemoryLimit > 0 && outOfMemory(fatal),
 		}})
 	}
 	var final error = sandbox.ErrClosed

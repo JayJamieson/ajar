@@ -198,14 +198,5 @@ func TestNoFdOrProcessLeaks(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 		sb.Call(ctx, "blockVM")
 		cancel()
-		// Out of memory, never closed.
-		sb, err = newSB(params{}, proc.Options{MemoryLimit: 256 << 20})
-		if err != nil {
-			t.Fatal(err)
-		}
-		sbtest.Load(t, sb, "main.js")
-		if _, err := sb.Call(sbtest.Context(t), "hungry"); !errors.Is(err, proc.ErrMemoryLimit) {
-			t.Errorf("hungry: %v", err)
-		}
 	}
 }

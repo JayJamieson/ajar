@@ -25,8 +25,7 @@
 //		})
 //		// The program as usual, which makes child sandboxes with:
 //		sb, err := proc.New(ctx, proc.Options{
-//			Params:      json.RawMessage(`{"Tenant":"acme","Version":"v7"}`),
-//			MemoryLimit: 256 << 20,
+//			Params: json.RawMessage(`{"Tenant":"acme","Version":"v7"}`),
 //		})
 //	}
 //
@@ -37,9 +36,6 @@
 // ErrClosed and ErrStalled, with *sandbox.ScriptError and *limits.Error
 // found by errors.As. It differs in these ways:
 //
-//   - A child that maps more than MemoryLimit beyond its start-up size dies.
-//     The request it was serving, and every later one, fail with an error
-//     that matches ErrMemoryLimit, ErrExited and sandbox.ErrPoisoned.
 //   - A child that ends for any other reason without Close poisons the
 //     sandbox with an error that matches ErrExited.
 //   - A Load or Call whose context or Limits.Deadline has ended, and whose
@@ -66,8 +62,6 @@
 //   - It costs a process. On linux/amd64 a small child starts in 9 to 17 ms,
 //     keeps about 16 MiB resident, and answers a Call in about 150 µs,
 //     against 25 µs in-process.
-//
-// Memory limits need Linux. Elsewhere New fails when MemoryLimit is set.
 package proc
 
 import (
@@ -95,17 +89,11 @@ type Builder func(params json.RawMessage) (sandbox.Config, error)
 
 // Options configures a child-process sandbox.
 type Options struct {
-	// Params is passed to the child's Builder. It must be JSON, or nil. It
-	// counts against MemoryLimit.
+	// Params is passed to the child's Builder. It must be JSON, or nil.
 	Params json.RawMessage
 	// Name is the child sandbox's Config.Name when the Builder leaves it
 	// empty.
 	Name string
-	// MemoryLimit is how many bytes the child may map, as RLIMIT_DATA counts
-	// them, beyond what it had mapped when Main started. A small program on
-	// linux/amd64 starts at about 72 MiB. Going over kills the child. Zero
-	// means no limit.
-	MemoryLimit int64
 	// Grace is how long a child has to answer after a Load or Call's
 	// context or deadline ends, and to exit after Close or after its parent
 	// dies, before it is killed. Zero means one second.
@@ -136,13 +124,10 @@ type Options struct {
 
 var (
 	// ErrExited matches the errors of a sandbox whose child process ended
-	// without being closed: out of memory, crashed, killed from outside, or
-	// killed by the parent after a missed deadline. Those errors also match
+	// without being closed: crashed, killed from outside, or killed by the
+	// parent after a missed deadline. Those errors also match
 	// sandbox.ErrPoisoned.
 	ErrExited = errors.New("proc: child process exited")
-	// ErrMemoryLimit matches the ErrExited errors of a child that ran out
-	// of memory under Options.MemoryLimit.
-	ErrMemoryLimit = errors.New("proc: memory limit exceeded")
 )
 
 // childEnv marks a process that New started. Main unsets it. A process that
@@ -157,8 +142,6 @@ var errNoMain = errors.New("proc: New was called in a child process that did not
 var serving atomic.Bool
 
 var errNested = errors.New("proc: New was called in a child process that proc.Main serves; a child sandbox cannot start children of its own")
-
-var errMemoryLimitUnsupported = fmt.Errorf("proc: Options.MemoryLimit needs Linux, not %s", runtime.GOOS)
 
 // Main serves a sandbox and exits if New started this process, and returns
 // at once otherwise. Call it before the program does anything else.
@@ -184,10 +167,6 @@ func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 		return nil, errNoMain
 	case serving.Load():
 		return nil, errNested
-	case opts.MemoryLimit < 0:
-		return nil, fmt.Errorf("proc: Options.MemoryLimit is negative (%d)", opts.MemoryLimit)
-	case opts.MemoryLimit > 0 && !memoryLimitSupported:
-		return nil, errMemoryLimitUnsupported
 	case opts.Grace < 0:
 		return nil, fmt.Errorf("proc: Options.Grace is negative (%v)", opts.Grace)
 	case opts.StartTimeout < 0:

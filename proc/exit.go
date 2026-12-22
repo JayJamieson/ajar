@@ -18,15 +18,12 @@ type exited struct {
 	reason error  // why the parent killed it, or nil if it ended by itself
 	state  string // os.ProcessState.String(), such as "exit status 2"
 	fatal  string // the child's first fatal error line, if any
-	memory bool   // it ran out of memory under Options.MemoryLimit
 }
 
 func (e *exited) Error() string {
 	switch {
 	case e.reason != nil:
 		return e.reason.Error()
-	case e.memory:
-		return fmt.Sprintf("proc: memory limit exceeded: child process %s: %s", e.state, e.fatal)
 	case e.fatal != "":
 		return fmt.Sprintf("proc: child process exited (%s): %s", e.state, e.fatal)
 	default:
@@ -35,7 +32,7 @@ func (e *exited) Error() string {
 }
 
 func (e *exited) Is(target error) bool {
-	return target == ErrExited || (target == ErrMemoryLimit && e.memory)
+	return target == ErrExited
 }
 
 func (e *exited) Unwrap() error { return e.reason }
@@ -63,40 +60,6 @@ func (e *protocolError) Error() string {
 
 func (e *protocolError) Unwrap() error { return e.err }
 
-// outOfMemory reports whether a child's fatal line is the Go runtime, the
-// race detector or cgo failing to get memory. Every memory throw in the Go
-// runtime says "out of memory" or "cannot allocate memory", except "too many
-// address space collisions for -race mode". A pthread_create failure can
-// also be a thread limit, so the parent counts it only for a child with a
-// memory limit.
-func outOfMemory(line string) bool {
-	// The Go runtime writes "fatal error: " and its message separately, so
-	// the race detector, failing at once in another thread, can write its
-	// own error between them.
-	if rest, ok := strings.CutPrefix(line, "fatal error: "); ok && tsanError.MatchString(rest) {
-		line = rest
-	}
-	switch {
-	case strings.HasPrefix(line, "fatal error: "):
-		return strings.Contains(line, "out of memory") ||
-			strings.Contains(line, "cannot allocate memory") ||
-			strings.Contains(line, "address space collisions")
-	case strings.HasPrefix(line, "runtime/cgo: "):
-		return strings.HasPrefix(line, "runtime/cgo: pthread_create failed") ||
-			strings.Contains(line, "out of memory")
-	case tsanError.MatchString(line):
-		return strings.Contains(line, "errno: 12") || strings.Contains(line, "error code: 12") || strings.Contains(line, "out of memory")
-	case strings.HasPrefix(line, "SIGSEGV: "):
-		// Go 1.27's GC does not check the allocation in newSpanSPMC, so when
-		// the limit refuses it the GC faults in tryDrain
-		// (https://go.dev/issue/82667). Go 1.29 throws "out of memory
-		// allocating GC span queue" instead. Drop this case once the minimum
-		// Go has the fix.
-		return strings.HasSuffix(line, " in runtime.(*spanQueue).tryDrain")
-	}
-	return false
-}
-
 var tsanError = regexp.MustCompile(`^==\d+==ERROR: ThreadSanitizer`)
 
 // fatalLine reports whether a line of the child's runtime output is the
@@ -105,21 +68,6 @@ var tsanError = regexp.MustCompile(`^==\d+==ERROR: ThreadSanitizer`)
 func fatalLine(line string) bool {
 	return strings.HasPrefix(line, "fatal error: ") || strings.HasPrefix(line, "runtime/cgo: ") ||
 		strings.HasPrefix(line, "SIGSEGV: ") || tsanError.MatchString(line)
-}
-
-// faultingFrame reports whether a line after a signal line is the function
-// that took the signal: the first line that is not the signal's details, a
-// goroutine header or blank. It returns the function's name without its
-// arguments.
-func faultingFrame(line string) (string, bool) {
-	if line == "" || strings.HasPrefix(line, "PC=") || strings.HasPrefix(line, "goroutine ") ||
-		strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "signal ") {
-		return "", false
-	}
-	if i := strings.LastIndexByte(line, '('); i > 0 {
-		line = line[:i]
-	}
-	return line, true
 }
 
 // maxLine is how much of each line of the child's runtime output the tap
@@ -133,10 +81,9 @@ const maxLine = 4096
 type stderrTap struct {
 	w io.Writer
 
-	mu     sync.Mutex
-	line   []byte // the start of the current line, up to maxLine bytes
-	fatal  string // the first fatal line, and for a signal " in " and the function that took it
-	needFn bool
+	mu    sync.Mutex
+	line  []byte // the start of the current line, up to maxLine bytes
+	fatal string // the first fatal line
 }
 
 func newStderrTap(w io.Writer) *stderrTap {
@@ -149,20 +96,14 @@ func newStderrTap(w io.Writer) *stderrTap {
 func (t *stderrTap) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for rest := p; len(rest) > 0 && (t.fatal == "" || t.needFn); {
+	for rest := p; len(rest) > 0 && t.fatal == ""; {
 		part, after, complete := bytes.Cut(rest, []byte("\n"))
 		t.line = append(t.line, part[:min(len(part), maxLine-len(t.line))]...)
 		if !complete {
 			break
 		}
-		s := string(t.line)
-		switch {
-		case t.needFn:
-			if fn, ok := faultingFrame(s); ok {
-				t.fatal, t.needFn = t.fatal+" in "+fn, false
-			}
-		case fatalLine(s):
-			t.fatal, t.needFn = s, strings.HasPrefix(s, "SIGSEGV: ")
+		if s := string(t.line); fatalLine(s) {
+			t.fatal = s
 		}
 		t.line, rest = t.line[:0], after
 	}

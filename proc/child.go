@@ -64,11 +64,6 @@ func serveChild(build Builder) int {
 	if grace <= 0 {
 		grace = time.Second
 	}
-	// Params count against the limit, so it is set before they are read.
-	if err := applyMemoryLimit(ini.MemoryLimit); err != nil {
-		s.send(fromChild{Op: opReady, Err: encodeError(err)})
-		return 1
-	}
 	params, err := readPayload(in, n)
 	if err != nil {
 		return 2

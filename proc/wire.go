@@ -63,10 +63,9 @@ type toChild struct {
 	ID uint64 `json:"id,omitempty"`
 
 	// init, with Options.Params as the payload
-	Name        string        `json:"name,omitempty"`
-	MemoryLimit int64         `json:"memoryLimit,omitempty"`
-	Grace       time.Duration `json:"grace,omitempty"`
-	LogLevel    slog.Level    `json:"logLevel,omitempty"`
+	Name     string        `json:"name,omitempty"`
+	Grace    time.Duration `json:"grace,omitempty"`
+	LogLevel slog.Level    `json:"logLevel,omitempty"`
 
 	// load and call. A call's payload is its arguments' JSON text, verbatim,
 	// so text that is not JSON fails in the child as it does in-process.
