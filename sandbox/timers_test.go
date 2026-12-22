@@ -41,9 +41,8 @@ func TestTimersAndPromisesUnderRun(t *testing.T) {
 	`})
 	logs := &logBuf{}
 	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Log: logs.logger(), Name: "demo1"})
+	start := time.Now() // main's timers start while the module loads
 	mustLoad(t, sb, "main.js")
-
-	start := time.Now()
 	if err := sb.Run(testContext(t)); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
