@@ -12,6 +12,19 @@ user=--user
 [ "$(id -u)" = 0 ] && user=
 exec systemd-run $user --scope --quiet -p Delegate=yes -p MemoryMax=4G -- sh -c '
 	scope=$(sed -n "s/^0:://p" /proc/self/cgroup)
-	mkdir "/sys/fs/cgroup$scope/main" && echo $$ > "/sys/fs/cgroup$scope/main/cgroup.procs" || exit 1
+	dir=/sys/fs/cgroup$scope
+	# /bin/echo, unlike a shell'\''s own echo, names the error a write gets.
+	if ! mkdir "$dir/main" || ! /bin/echo $$ > "$dir/main/cgroup.procs"; then
+		echo "cannot move this shell into $dir/main; the cgroup as it stands:" >&2
+		systemctl --version | head -1 >&2
+		findmnt -no OPTIONS /sys/fs/cgroup >&2
+		cat /proc/self/cgroup >&2
+		for f in "$dir" "$dir/main"; do
+			for k in cgroup.type cgroup.procs cgroup.controllers cgroup.subtree_control; do
+				printf "%s/%s: %s\n" "$f" "$k" "$(tr "\n" " " < "$f/$k" 2>&1)" >&2
+			done
+		done
+		exit 1
+	fi
 	AJAR_CGROUP_PARENT=$scope/sandboxes exec go test "$@"
 ' sh "$@"
