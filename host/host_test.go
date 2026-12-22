@@ -312,6 +312,31 @@ func TestCallContextAndConcurrency(t *testing.T) {
 	}
 }
 
+// A host call that its Call does not await is cancelled when that Call
+// returns. Its result still reaches the script, and the sandbox stays usable.
+func TestUnawaitedCallEndsWithItsCall(t *testing.T) {
+	leakcheck.Check(t)
+	mod := host.NewModule("app:wait").Func("wait", host.Fn(func(ctx context.Context, _ struct{}) (string, error) {
+		<-ctx.Done()
+		return context.Cause(ctx).Error(), nil
+	}))
+	dir := sbtest.WriteDir(t, map[string]string{"main.js": `
+		import { wait } from "app:wait";
+		let p;
+		export function start() { p = wait(); }
+		export async function result() { return await p; }
+	`})
+	sb := sbtest.New(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{mod}})
+	sbtest.Load(t, sb, "main.js")
+	sbtest.Call(t, sb, "start")
+	if got := sbtest.Call(t, sb, "result"); got != `"context canceled"` {
+		t.Fatalf("result() = %s; want the host function's context cancelled when start() returned", got)
+	}
+	if sb.Poisoned() {
+		t.Fatal("the cancelled host call poisoned the sandbox")
+	}
+}
+
 func TestInstallTwiceFails(t *testing.T) {
 	leakcheck.Check(t)
 	m := geoModule()
