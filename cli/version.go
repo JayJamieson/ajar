@@ -60,7 +60,8 @@ func ajarDependency(bi *debug.BuildInfo) string {
 		v := cmp.Or(d.Version, "(devel)")
 		if r := d.Replace; r != nil {
 			v += " => " + r.Path
-			if r.Version != "" {
+			// A directory replacement has no version, and Go records "(devel)".
+			if r.Version != "" && r.Version != "(devel)" {
 				v += " " + r.Version
 			}
 		}

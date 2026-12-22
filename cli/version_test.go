@@ -42,9 +42,13 @@ func TestVersionText(t *testing.T) {
 			debug.BuildInfo{GoVersion: "go1.27.5", Main: debug.Module{Path: "example.com/app", Version: "v1.2.0"}, Settings: linux,
 				Deps: []*debug.Module{{Path: "golang.org/x/net", Version: "v0.65.0"}, {Path: ajarModule, Version: "v0.3.0"}}},
 			"example.com/app v1.2.0 go1.27.5 linux/amd64\najar v0.3.0\n"},
-		{"program with a replaced ajar",
+		{"program with ajar replaced by a module",
+			debug.BuildInfo{GoVersion: "go1.27.5", Main: debug.Module{Path: "example.com/app", Version: "v1.2.0"},
+				Deps: []*debug.Module{{Path: ajarModule, Version: "v0.3.0", Replace: &debug.Module{Path: "example.com/fork", Version: "v0.3.1"}}}},
+			"example.com/app v1.2.0 go1.27.5 linux/amd64\najar v0.3.0 => example.com/fork v0.3.1\n"},
+		{"program with ajar replaced by a directory",
 			debug.BuildInfo{GoVersion: "go1.27.5", Main: debug.Module{Path: "example.com/app", Version: "(devel)"}, Settings: checkout("false"),
-				Deps: []*debug.Module{{Path: ajarModule, Version: "v0.0.0-00010101000000-000000000000", Replace: &debug.Module{Path: "../ajar"}}}},
+				Deps: []*debug.Module{{Path: ajarModule, Version: "v0.0.0-00010101000000-000000000000", Replace: &debug.Module{Path: "../ajar", Version: "(devel)"}}}},
 			"example.com/app (devel) (26c4e2a) go1.27.5 linux/amd64\najar v0.0.0-00010101000000-000000000000 => ../ajar\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
