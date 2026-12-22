@@ -87,6 +87,13 @@ func TestInitGoProject(t *testing.T) {
 	if out, _ := app("run", "--", "you"); out != "Hello, you!\n2 words, 11 characters\n" {
 		t.Errorf("app run -- you = %q", out)
 	}
+	// The limit flags start the program again as the child, so the child has
+	// app:text only because main.go calls cli.Main first with it.
+	if os.Getenv("AJAR_CGROUP_PARENT") != "" {
+		if out, errOut := app("run", "-memory", "256M", "--", "you"); out != "Hello, you!\n2 words, 11 characters\n" || !strings.Contains(errOut, "exit 0") {
+			t.Errorf("app run -memory 256M -- you: stdout %q, stderr %q", out, errOut)
+		}
+	}
 	if out, _ := app("version"); !strings.HasPrefix(out, "my-app ") || !strings.Contains(out, "\najar v0.0.0 => "+root+"\n") {
 		t.Errorf("app version = %q; want the program's line, then ajar and its replacement", out)
 	}

@@ -55,6 +55,9 @@ import "github.com/JayJamieson/ajar/cli"
 // cli.WithGrants(map[string]any{"jobs": gostd.NewChan[string](16)}).
 // Scripts import it from "ajar:go/granted".
 func main() {
+	// cli.Main must be the first call. ajar run's -memory, -cpus and -pids
+	// start this program again as the script's child, and cli.Main serves
+	// it there before anything else runs.
 	cli.Main(cli.WithModules(textModule))
 }
 `},
