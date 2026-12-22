@@ -5,23 +5,25 @@ paths:
 
 # proc
 
-## The memory limit
+## Cgroups
 
-- The hard stop is `RLIMIT_DATA` at the child's start-up VmData plus `Options.MemoryLimit`. The child sets it on itself before it reads `Params`, so `Params` count against it. `debug.SetMemoryLimit` only paces the GC.
-- `GOMEMLIMIT` alone stops nothing, because it is a soft limit. Alone at 256 MiB, it let the heap pass 1 GiB in 1.5 s (measured).
-- An absolute `RLIMIT_AS` does not work. A bare Go program starts with about 1.2 GiB of address space but 76 MiB of VmData, so a 256 or 512 MiB `RLIMIT_AS` kills it before `main` runs (measured).
-- A heap watchdog inside the child misses single large allocations, such as `new Uint8Array(2 ** 28)`. The rlimit catches them.
-- Under `-race`, ThreadSanitizer's shadow memory counts against `RLIMIT_DATA`. Start-up VmData is 426 MiB against 72 MiB, so a script gets about a third of `MemoryLimit` as heap, and a memory death exits with status 66. Size test limits with that in mind.
-- `MemoryLimit` is refused off Linux. `proc` must still build for js/wasm, plan9, darwin and windows.
-- Processes a host function starts inherit the child's `RLIMIT_DATA` (inferred, not measured).
-- A cgroup `memory.max` through `SysProcAttr.UseCgroupFD` also works, but needs a delegated, writable cgroup. It is a possible later option, not built.
+- `Options.Cgroup` is the only memory, CPU or pids limit. It goes through `github.com/containerd/cgroups/v3`'s `cgroup2` package in the main module. Do not bring back an rlimit: it counts address space, which Go reserves far ahead of use, and its deaths arrive as runtime fatal errors that have to be guessed at.
+- The child starts inside its cgroup through `SysProcAttr.UseCgroupFD` (clone3 `CLONE_INTO_CGROUP`, kernel 5.7+). Its cgroup is `<Parent>/ajar-<parent pid>-<n>`, with `memory.max`, `memory.swap.max` 0, `memory.oom.group` 1, `cpu.max` and `pids.max`. There is no `memory.high`: at 192 MiB under a 256 MiB max it throttled a script until its deadline killed it 21 s later (measured).
+- A cgroup counts touched pages, page cache included. An out-of-memory death is a SIGKILL with nothing on stderr.
+- The parent reads `memory.events` (`oom_kill`, `oom_group_kill`) and `pids.events` (`max`) once, after the reap. A memory death needs a SIGKILL and an OOM count. A pids death needs a `max` count and a fatal line, and is never classified as memory.
+- Before `Close` returns, the parent writes `cgroup.kill`, waits up to `Grace` for the cgroup to empty, and removes it. Each new cgroup sweeps `ajar-<pid>-*` siblings whose pid is dead.
+- `Parent` must be delegated, writable and free of processes (the no-internal-process rule gives EBUSY otherwise). A root-owned cgroup gives EACCES. A user's own systemd scope works with or without `Delegate=yes`. As root, `NewChild` enables controllers in every ancestor up to `/sys/fs/cgroup`, systemd's included.
+- The child's Go runtime sizes GOMAXPROCS from `cpu.max`, never below 2. `pids.max` of 8 or less fails during start-up, and 10 or more works without `-race`.
+- `-race` inflates both limits: ThreadSanitizer's shadow pages count against `memory.max`, and its threads against `pids.max`. Size test limits for it.
+- Off Linux, `Cgroup` fails with `errors.ErrUnsupported`. `proc` must still build for js/wasm, plan9, darwin and windows.
+- A cgroup adds about 1 ms per child: 0.4 ms to make and 0.7 ms to remove (measured).
 
 ## Classifying a death
 
 - Only the child's fd 2 classifies its death. `Main` points `os.Stderr` and the `log` package at a dup of fd 1 and leaves fd 2 to the Go runtime, the race detector and cgo. A script that reaches the console or a logger can then neither forge a fatal line nor bury one.
-- The parent keeps the first line matching `^fatal error: `, `^runtime/cgo: `, `^SIGSEGV: ` or `^==\d+==ERROR: ThreadSanitizer`, up to 4 KiB.
-- For a child with a `MemoryLimit`, these also match `ErrMemoryLimit`: a Go or ThreadSanitizer out-of-memory message, `runtime/cgo: pthread_create failed`, and a SIGSEGV in `runtime.(*spanQueue).tryDrain`. A child the parent killed is never classified as out of memory.
-- The `tryDrain` rule works around a Go 1.27 bug. The green-tea GC does not check a failed `sysAlloc` in `newSpanSPMC`, and `tryDrain` then writes through a nil ring. It hit once in 48 memory deaths at 64 MiB. The upstream issue is [golang/go#82667](https://github.com/golang/go/issues/82667), fixed by CL 867802 for Go 1.29. Remove the rule once ajar's minimum Go has the fix. The fixed runtime throws `fatal error: out of memory allocating GC span queue`, which the out-of-memory rule already matches, and a test case covers that line.
+- The parent keeps the first line matching `^fatal error: `, `^panic: `, `^runtime/cgo: `, `^SIG[A-Z0-9]+: ` or `^==\d+==ERROR: ThreadSanitizer`, up to 4 KiB.
+- `Exit().Reason` is decided in this order: the parent killed it, a memory kill, a pids death, `Close`, a poisoning, a fatal line, otherwise `Exited`.
+- `Done` closes only after the reap, the cgroup's removal and every goroutine's exit, and `Exit` is set before it closes.
 
 ## Lifecycle
 

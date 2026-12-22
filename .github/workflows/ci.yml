@@ -22,3 +22,16 @@ jobs:
           node-version: "24"
       - run: go build ./... && go vet ./...
       - run: go test -race -p 2 ./...
+
+  cgroup:
+    # The cgroup tests skip without a delegated cgroup v2. systemd-run makes
+    # one, as root because the runner has no user systemd instance.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: |
+          sudo env "PATH=$PATH" "GOCACHE=$(go env GOCACHE)" "GOMODCACHE=$(go env GOMODCACHE)" \
+            scripts/cgroup-test.sh -race -p 2 ./proc ./cli ./examples/supervisor

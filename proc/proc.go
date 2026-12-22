@@ -85,10 +85,10 @@ import (
 )
 
 // Builder builds the sandbox's Config in the child from Options.Params. It
-// runs once per child, inside the memory limit, before any JavaScript. If it
-// leaves Log nil, console records go to the parent's Options.Log. If it
-// leaves Name empty, Options.Name is used, or else "proc-" and the child's
-// process id.
+// runs once per child, inside its cgroup if it has one, before any
+// JavaScript. If it leaves Log nil, console records go to the parent's
+// Options.Log. If it leaves Name empty, Options.Name is used, or else
+// "proc-" and the child's process id.
 type Builder func(params json.RawMessage) (sandbox.Config, error)
 
 // Options configures a child-process sandbox.

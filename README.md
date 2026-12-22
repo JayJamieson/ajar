@@ -113,7 +113,7 @@ $ ajar -C scripts call main.js greet '["world"]'
 
 `ajar run` calls the entry's `main` export, if it has one, with the arguments after `--` as an array of strings. `-export fn`, or `"run": {"export": "fn"}` in `ajar.json`, names another export. `main` runs like the rest of the program, until nothing is pending, and the per-call deadline does not stop it. A returned integer from 0 to 255 is the exit status.
 
-The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `ajar init` writes a project that passes `ajar test` straight away, and never overwrites a file. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. `ajar repl` has the same globals and modules as `ajar run`, awaits a promise before printing it, and lets you declare a `let` or `const` again. An `ajar.json` in the project directory sets the source, entry module and limits.
+The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `ajar init` writes a project that passes `ajar test` straight away, and never overwrites a file. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. `ajar repl` has the same globals and modules as `ajar run`, awaits a promise before printing it, and lets you declare a `let` or `const` again. An `ajar.json` in the project directory sets the source, entry module and limits. `ajar run -memory 256M` runs a long-lived script in a child process with a memory, CPU and pids limit, under `systemd-run --user --scope -p Delegate=yes` or a delegated cgroup named with `-cgroup-parent`. The entry function, its arguments and its exit status work the same there.
 
 ## Features
 
@@ -123,7 +123,7 @@ The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `aj
 - **Go primitives for scripts.** `gostd` gives scripts Go channels, slices, maps, mutexes, semaphores, `RWMutex`, `WaitGroup`, `Once` and contexts, and lets Go share its own with a sandbox. Everything a sandbox holds is released when it closes.
 - **Module sources.** A directory, any `fs.FS` such as `embed.FS`, or S3. Compiled modules are cached and shared across sandboxes.
 - **Limits.** A timeout per call, and allocation limits for `gostd`.
-- **Child processes.** `proc` runs a sandbox in a child process with a hard memory limit on Linux, behind the same `sandbox.Sandbox` interface.
+- **Child processes.** `proc` runs a sandbox in a child process behind the same `sandbox.Sandbox` interface, optionally in a cgroup v2 with memory, CPU and pids limits on Linux, and reports how each child ended so you can restart it.
 - **Record and replay.** A sandbox can record a run to a journal, and `sandbox.Replay` repeats it and reports the first difference.
 - **Determinism.** Inject a fake clock and a seeded random source, and the same inputs give the same run.
 
