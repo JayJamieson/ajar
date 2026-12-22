@@ -27,7 +27,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/JayJamieson/ajar/gostd"
@@ -83,7 +82,7 @@ func withStdin(r io.Reader) Option {
 // child process, and Main serves it there.
 func Main(opts ...Option) {
 	proc.Main(childBuilder(opts))
-	ctx, stop := signalContext(syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signalContext(terminateSignals...)
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
 	release := func(o *options) { o.release = func() { signal.Stop(interrupts) } }
@@ -98,7 +97,9 @@ func Main(opts ...Option) {
 func signalContext(sigs ...os.Signal) (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, sigs...)
+	if len(sigs) > 0 { // none would mean all
+		signal.Notify(ch, sigs...)
+	}
 	go func() {
 		select {
 		case sig := <-ch:
@@ -117,14 +118,6 @@ func signalContext(sigs ...os.Signal) (context.Context, func()) {
 type signalError struct{ sig os.Signal }
 
 func (e signalError) Error() string { return e.sig.String() }
-
-// status is the shell's exit status for a process the signal killed.
-func (e signalError) status() int {
-	if n, ok := e.sig.(syscall.Signal); ok {
-		return 128 + int(n)
-	}
-	return 1
-}
 
 const usage = `usage: ajar [-C dir] <command> [arguments]
 
@@ -192,7 +185,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 	c := &command{ctx: ctx, cfg: cfg, opts: &o, stdout: stdout, stderr: stderr}
 	code := c.dispatch(cmd, rest)
 	if se, ok := context.Cause(ctx).(signalError); ok && code == 1 {
-		return se.status()
+		return signalStatus(se.sig)
 	}
 	return code
 }
