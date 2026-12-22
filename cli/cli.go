@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -131,8 +132,10 @@ Commands:
   types [-o dir]               write .d.ts files for the globals and modules (default dir: types)
   test                         run the test files with a fake clock
   repl                         evaluate JavaScript interactively; Ctrl-C stops an evaluation, Ctrl-D exits
+  version                      print ajar's version, and the program's when ajar is built into it
 
 -C dir works in dir instead of the working directory. init creates dir if it is missing.
+-version is the same as the version command.
 
 run's flags:
   -export fn            the function to call instead of main (default run.export
@@ -174,8 +177,18 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 	fl.SetOutput(stderr)
 	fl.Usage = func() { fmt.Fprint(stderr, usage) }
 	dir := fl.String("C", ".", "directory holding ajar.json")
+	showVersion := fl.Bool("version", false, "print the version and exit")
 	if err := fl.Parse(args); err != nil {
 		return 2
+	}
+	if *showVersion || fl.Arg(0) == "version" {
+		if fl.NArg() > 1 || *showVersion && fl.NArg() > 0 {
+			fmt.Fprintf(stderr, "ajar: version takes no arguments\n\n%s", usage)
+			return 2
+		}
+		bi, _ := debug.ReadBuildInfo()
+		fmt.Fprint(stdout, versionText(bi))
+		return 0
 	}
 	if fl.NArg() == 0 {
 		fl.Usage()
