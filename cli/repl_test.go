@@ -101,6 +101,18 @@ undefined
 	}
 }
 
+// Error positions are those of the entry as typed, and a top-level await
+// says why it fails.
+func TestReplErrorPositions(t *testing.T) {
+	leakcheck.Check(t)
+	_, _, errOut := replWith(t, t.TempDir(), "throw new Error(\"boom\")\nconst g = await 1\n")
+	for _, want := range []string{"at eval (<eval>:1:7)", "SyntaxError: unexpected number (<eval>:1:17)", "no top-level await"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr %q; want it to contain %q", errOut, want)
+		}
+	}
+}
+
 // A statement still open at the end of the input is dropped.
 func TestReplDropsIncompleteInputAtEOF(t *testing.T) {
 	leakcheck.Check(t)

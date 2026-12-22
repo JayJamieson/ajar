@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -22,6 +24,10 @@ import (
 // one entry and returns its result as text.
 const replEntry = "ajar-repl.js"
 
+// replPrefix starts every entry's source, on the entry's first line. It
+// hands the continuation for the next entry back to the module.
+const replPrefix = "__ajar_keep((__ajar_src) => eval(__ajar_src));"
+
 // replCode runs each entry as a sloppy direct eval inside a continuation
 // that the previous entry created. Every entry gets a new lexical scope
 // nested in the last one, so let, const and class may be declared again,
@@ -29,8 +35,8 @@ const replEntry = "ajar-repl.js"
 // chain. The root comes from an indirect eval, because module code is strict
 // and a strict eval would make the user's code strict too. An entry that
 // does not parse never runs the prefix, so the chain stays where it was.
-const replCode = `let k = (0, eval)("(__ajar_keep) => (__ajar_src) => eval(__ajar_src)")((next) => { k = next; });
-const prefix = "__ajar_keep((__ajar_src) => eval(__ajar_src));";
+var replCode = `let k = (0, eval)("(__ajar_keep) => (__ajar_src) => eval(__ajar_src)")((next) => { k = next; });
+const prefix = ` + strconv.Quote(replPrefix) + `;
 
 const ident = /^[A-Za-z_$][\w$]*$/;
 const inspect = (v, depth, seen) => {
@@ -252,7 +258,7 @@ func (r *repl) eval(src string) error {
 	case sb.Poisoned():
 		return r.replace(stopReason(err))
 	default:
-		r.printError(err)
+		r.printError(src, err)
 	}
 	r.startRun()
 	return nil
@@ -271,8 +277,8 @@ func stopReason(err error) string {
 
 // printError prints an evaluation's error. A script error's stack stops
 // above the REPL's own frames: its entry and the continuation that called
-// eval.
-func (r *repl) printError(err error) {
+// eval. Columns on an entry's first line leave out replPrefix.
+func (r *repl) printError(src string, err error) {
 	se, ok := errors.AsType[*sandbox.ScriptError](err)
 	if !ok {
 		fmt.Fprintln(r.stderr, "ajar:", err)
@@ -288,8 +294,20 @@ func (r *repl) printError(err error) {
 			break
 		}
 	}
-	fmt.Fprintln(r.stderr, strings.Join(lines, "\n"))
+	text := firstLineColumn.ReplaceAllStringFunc(strings.Join(lines, "\n"), func(m string) string {
+		col, _ := strconv.Atoi(m[len("<eval>:1:"):])
+		return "<eval>:1:" + strconv.Itoa(max(col-len(replPrefix), 1))
+	})
+	fmt.Fprintln(r.stderr, text)
+	if se.Name == "SyntaxError" && awaitWord.MatchString(src) {
+		fmt.Fprintln(r.stderr, "(ajar repl has no top-level await. Use .then(), or await inside an async function.)")
+	}
 }
+
+var (
+	firstLineColumn = regexp.MustCompile(`<eval>:1:\d+`)
+	awaitWord       = regexp.MustCompile(`\bawait\b`)
+)
 
 // startRun starts a background Run, or marks the active one to start again
 // when it ends.
