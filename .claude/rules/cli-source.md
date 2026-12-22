@@ -31,11 +31,12 @@ paths:
 
 ## Commands
 
-- Exit codes are 0 on success, 1 for a failing script or test, and 2 for a usage error. `ajar repl` exits 0 at the end of its input, whatever its entries did. `console.log`, `info` and `debug` go to stdout, and `warn` and `error` to stderr. The summaries of `ajar test` and `ajar check` go to stdout. `run`'s exit line and `call`'s timing go to stderr.
+- Exit codes are 0 on success, 1 for a failing script or test or a child that died, 2 for a usage error, and 128 plus the signal's number when SIGINT, SIGTERM or SIGHUP stopped the command. `ajar repl` exits 0 at the end of its input, whatever its entries did. `console.log`, `info` and `debug` go to stdout, and `warn` and `error` to stderr. The summaries of `ajar test` and `ajar check` go to stdout. `run`'s exit line and `call`'s timing go to stderr.
 - `ajar run` loads `ajar-run.js`, a generated module that imports the entry and calls the entry function once `Run` starts. Make no `Load` or `Call` between that `Load` and `Run`. Both fire due timers, and a timer that throws outside `Run` is only logged, so the command exited 0 for a script that fails today (`TestRun`'s `throws.js`).
 - Under `ajar run`, the entry is an import of `ajar-run.js`, so it is fetched on the owner goroutine. Nothing has run yet then, so no timer waits on the fetch.
-- The entry function waits on a `Host.GoWait` promise that the CLI releases after `Load`. Without it, a step inside `Load`, after an entry's top-level await, could start the function under `Load`'s deadline. A mutation without the gate did not fail in 60 runs, so the gate rests on that reasoning, not on a failing test. `blocked` reports true until the release, so a stalled top-level await still returns `ErrStalled`.
-- Only an integer from 0 to 255 returned by the entry function becomes the exit status. Any other value is ignored.
+- The entry function waits on a `Host.GoWait` promise that settles once the context of the `Load` that called `begin` ends, which is when `Load` returns. Ekuma gives a native the context of the active `Evaluate`, which is `Load`'s. Without the gate, a step inside `Load`, after an entry's top-level await, could start the function under `Load`'s deadline. A mutation without the gate did not fail in 60 runs, so the gate rests on that reasoning, not on a failing test. `blocked` reports true until `Load` returns, so a stalled top-level await still returns `ErrStalled`. The gate needs nothing from Go, so it works the same in a child process.
+- Only an integer from 0 to 255 returned by the entry function becomes the exit status. Any other value is ignored. `ajar-run.js` re-exports `status` from `ajar:run`, and the CLI reads it with one `Call` after `Run` returns, when no timer is pending. That is how the status crosses from a child.
+- A named `-export` or `run.export` that is not an exported function makes `ajar-run.js` throw a `TypeError` with a fixed message, which the CLI turns into a usage error. That works in a child too.
 - Every test file runs in its own sandbox with a fake clock at the Unix epoch and a fixed random seed. A test that poisons its sandbox gets the file's remaining tests run in a fresh one.
 - `advance(ms)` moves the fake clock to each pending timer's due time in turn, using `Host.NextTimer`, and yields with a zero-delay timer at each step. `{ after }` and `withTimeout` in `gostd` wait on the clock directly, so `advance` passes them in one jump.
 - The generated runner entry for a test file is versioned by its contents. The compile cache keys on name and version, so an unversioned entry once made the second file run the first file's tests.
@@ -51,6 +52,15 @@ paths:
 - On a terminal, `repl` reads through `x/term`'s `Terminal`, raw only while a line is read, so Ctrl-C during an evaluation raises SIGINT. `ReadLine` returns `io.EOF` for both Ctrl-C and Ctrl-D, and a count of the Ctrl-C bytes read tells them apart. Output goes through the `Terminal`, which redraws the prompt.
 - Prompts and the banner appear only on a terminal. Piped input is read as plain lines, so tests drive `repl` through `withStdin` from package `cli`.
 - The goroutine that reads stdin may stay blocked on `os.Stdin` after the command ends, until the process exits. Tests use readers that reach EOF.
+
+## ajar run in a child
+
+- `-memory`, `-cpus`, `-pids` and `-cgroup-parent` run the script through `proc` with `Options.Cgroup`. Any one turns it on, and the rest take their defaults: 512M, 2 CPUs and 128 pids. A 1000-actor script peaked at 51 MiB and 14 threads and used 1.3 CPUs, and an allocation-heavy one ran 29% slower under 1 CPU but no slower under 2 (measured).
+- `Main` calls `proc.Main` first, so the child is the same binary with the same `WithModules` and `WithGrants`. A program that calls `Run` without `Main` cannot use the flags. The cli tests' `TestMain` calls `ServeChild` from `export_test.go`.
+- The child reads `ajar.json` itself from the absolute directory in its params, and its console records cross to the parent's `consoleHandler`.
+- Without `-cgroup-parent` or `$AJAR_CGROUP_PARENT`, ajar uses its own cgroup if it is the only process there and may write to it, as under `systemd-run --scope -p Delegate=yes -- ajar run`. It moves itself into `<cgroup>/main` and makes children under `<cgroup>/sandboxes`. Otherwise it fails with the `systemd-run` line to use. It never starts systemd itself.
+- A parent killed with SIGKILL takes the child with it: the child sees its request pipe end and exits within `Grace` (200 ms measured).
+- The cgroup tests skip unless `$AJAR_CGROUP_PARENT` is set. `scripts/cgroup-test.sh ./cli` sets it.
 
 ## tsc in CI
 

@@ -27,11 +27,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/JayJamieson/ajar/gostd"
 	"github.com/JayJamieson/ajar/host"
 	"github.com/JayJamieson/ajar/platform"
+	"github.com/JayJamieson/ajar/proc"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 	"github.com/hajimehoshi/ekuma"
@@ -44,6 +46,7 @@ type options struct {
 	modules    []*host.Module
 	grant      map[string]any
 	interrupts <-chan os.Signal
+	release    func() // gives interrupts their default action back, so a second one ends the program
 	stdin      io.Reader
 }
 
@@ -72,22 +75,62 @@ func withStdin(r io.Reader) Option {
 	return func(o *options) { o.stdin = r }
 }
 
-// Main runs the command line in os.Args and exits with its status. An
-// interrupt cancels the running command, and in ajar repl it stops the
-// current evaluation.
+// Main runs the command line in os.Args and exits with its status. SIGINT,
+// SIGTERM or SIGHUP cancels the running command, and a second one ends the
+// program at once. In ajar repl, SIGINT stops the current evaluation
+// instead. Main must be the first thing the program's main function does,
+// because ajar run's limit flags start this program again as the script's
+// child process, and Main serves it there.
 func Main(opts ...Option) {
+	proc.Main(childBuilder(opts))
+	ctx, stop := signalContext(syscall.SIGTERM, syscall.SIGHUP)
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
-	code := Run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, append(slices.Clip(opts), withInterrupts(interrupts))...)
+	release := func(o *options) { o.release = func() { signal.Stop(interrupts) } }
+	code := Run(ctx, os.Args[1:], os.Stdout, os.Stderr, append(slices.Clip(opts), withInterrupts(interrupts), release)...)
 	signal.Stop(interrupts)
+	stop()
 	os.Exit(code)
+}
+
+// signalContext ends with a signalError at the first of sigs, and then
+// gives them their default action back.
+func signalContext(sigs ...os.Signal) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, sigs...)
+	go func() {
+		select {
+		case sig := <-ch:
+			signal.Stop(ch)
+			cancel(signalError{sig})
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(ch)
+		cancel(nil)
+	}
+}
+
+// signalError is the cause of a command cancelled by a signal.
+type signalError struct{ sig os.Signal }
+
+func (e signalError) Error() string { return e.sig.String() }
+
+// status is the shell's exit status for a process the signal killed.
+func (e signalError) status() int {
+	if n, ok := e.sig.(syscall.Signal); ok {
+		return 128 + int(n)
+	}
+	return 1
 }
 
 const usage = `usage: ajar [-C dir] <command> [arguments]
 
 Commands:
   init                         create a project: ajar.json, main.js, a test and the types
-  run [-export fn] [entry] [-- args...]
+  run [flags] [entry] [-- args...]
                                load the entry module, call its main (or fn) with
                                args, and run until nothing is pending
   call <file> <fn> [json args] call an exported function; args is a JSON array
@@ -97,11 +140,28 @@ Commands:
   repl                         evaluate JavaScript interactively; Ctrl-C stops an evaluation, Ctrl-D exits
 
 -C dir works in dir instead of the working directory. init creates dir if it is missing.
+
+run's flags:
+  -export fn            the function to call instead of main (default run.export
+                        in ajar.json)
+The other flags run the script in a child process, in a cgroup v2 with
+limits. Any one of them turns this on, and the others take their defaults.
+A limit of 0 means none.
+  -memory size          memory.max, such as 256M or 2G (default 512M)
+  -cpus n               cpu.max in CPUs, such as 1.5 (default 2)
+  -pids n               pids.max, the threads and processes it may have (default 128)
+  -cgroup-parent path   the delegated cgroup to make its cgroup in
+                        (default $AJAR_CGROUP_PARENT, else the cgroup this
+                        process is alone in, such as a systemd-run scope)
+A child the kernel kills for its memory, or that dies, ends ajar with
+status 1 and one line saying why.
 `
 
 // Run runs one command line, writing to stdout and stderr, and returns the
 // exit status: 0 on success, 1 when a script or test fails, 2 for a usage
-// error.
+// error, and 128 plus the signal's number when ctx ended with the cause Main
+// gives it for a signal. ajar run's limit flags work only in a program that
+// starts with Main.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...Option) int {
 	var o options
 	for _, opt := range opts {
@@ -126,46 +186,57 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 	cmd, rest := fl.Arg(0), fl.Args()[1:]
 	if o.interrupts != nil && cmd != "repl" {
 		var stop func()
-		ctx, stop = cancelOnInterrupt(ctx, o.interrupts)
+		ctx, stop = cancelOnInterrupt(ctx, o.interrupts, o.release)
 		defer stop()
 	}
 	c := &command{ctx: ctx, cfg: cfg, opts: &o, stdout: stdout, stderr: stderr}
+	code := c.dispatch(cmd, rest)
+	if se, ok := context.Cause(ctx).(signalError); ok && code == 1 {
+		return se.status()
+	}
+	return code
+}
+
+func (c *command) dispatch(cmd string, args []string) int {
 	switch cmd {
 	case "init":
-		return c.init(rest)
+		return c.init(args)
 	case "run":
-		return c.run(rest)
+		return c.run(args)
 	case "call":
-		return c.call(rest)
+		return c.call(args)
 	case "check":
-		return c.check(rest)
+		return c.check(args)
 	case "types":
-		return c.types(rest)
+		return c.types(args)
 	case "test":
-		return c.test(rest)
+		return c.test(args)
 	case "repl":
-		return c.repl(rest)
+		return c.repl(args)
 	}
-	fmt.Fprintf(stderr, "ajar: unknown command %q\n\n", cmd)
-	fl.Usage()
+	fmt.Fprintf(c.stderr, "ajar: unknown command %q\n\n%s", cmd, usage)
 	return 2
 }
 
-// cancelOnInterrupt returns a context that ends at the first interrupt, and
-// a function that releases it.
-func cancelOnInterrupt(ctx context.Context, interrupts <-chan os.Signal) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(ctx)
+// cancelOnInterrupt returns a context that ends at the first interrupt,
+// with a signalError, and a function that releases it. It calls release, if
+// set, after that interrupt.
+func cancelOnInterrupt(ctx context.Context, interrupts <-chan os.Signal, release func()) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
 	go func() {
 		select {
-		case <-interrupts:
-			cancel()
+		case sig := <-interrupts:
+			if release != nil {
+				release()
+			}
+			cancel(signalError{sig})
 		case <-done:
 		}
 	}()
 	return ctx, func() {
 		close(done)
-		cancel()
+		cancel(nil)
 	}
 }
 
@@ -197,6 +268,9 @@ func (c *command) source() (source.Source, error) {
 }
 
 func (c *command) fail(err error) int {
+	if se, ok := context.Cause(c.ctx).(signalError); ok {
+		err = se
+	}
 	fmt.Fprintln(c.stderr, "ajar:", err)
 	return 1
 }
@@ -210,20 +284,9 @@ func (c *command) usageError(msg string) int {
 // "ajar:go" with the configured limits, the binary's host modules, then
 // extra, which may replace fields of the config first.
 func (c *command) newSandbox(edit func(*sandbox.Config), extra ...sandbox.Installer) (sandbox.Sandbox, error) {
-	src, err := c.source()
+	cfg, err := c.sandboxConfig(extra...)
 	if err != nil {
 		return nil, err
-	}
-	globals := []sandbox.Installer{platform.Core(), gostd.Install(gostd.Options{Limits: c.cfg.gostdLimits(), Grant: c.opts.grant})}
-	for _, m := range c.opts.modules {
-		globals = append(globals, m)
-	}
-	cfg := sandbox.Config{
-		Source:      src,
-		Globals:     append(globals, extra...),
-		CallTimeout: c.cfg.callTimeout(),
-		Log:         slog.New(&consoleHandler{stdout: c.stdout, stderr: c.stderr}),
-		Name:        "ajar",
 	}
 	if edit != nil {
 		edit(&cfg)
@@ -231,9 +294,28 @@ func (c *command) newSandbox(edit func(*sandbox.Config), extra ...sandbox.Instal
 	return sandbox.New(cfg)
 }
 
+// sandboxConfig is the config newSandbox builds.
+func (c *command) sandboxConfig(extra ...sandbox.Installer) (sandbox.Config, error) {
+	src, err := c.source()
+	if err != nil {
+		return sandbox.Config{}, err
+	}
+	globals := []sandbox.Installer{platform.Core(), gostd.Install(gostd.Options{Limits: c.cfg.gostdLimits(), Grant: c.opts.grant})}
+	for _, m := range c.opts.modules {
+		globals = append(globals, m)
+	}
+	return sandbox.Config{
+		Source:      src,
+		Globals:     append(globals, extra...),
+		CallTimeout: c.cfg.callTimeout(),
+		Log:         slog.New(&consoleHandler{stdout: c.stdout, stderr: c.stderr}),
+		Name:        "ajar",
+	}, nil
+}
+
 // scriptError prints err, which for a script error is its stack.
 func (c *command) scriptError(err error) int {
-	if se, ok := errors.AsType[*sandbox.ScriptError](err); ok {
+	if se, ok := errors.AsType[*sandbox.ScriptError](err); ok && c.ctx.Err() == nil {
 		fmt.Fprintln(c.stderr, se.Error())
 		return 1
 	}
