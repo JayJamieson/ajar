@@ -48,6 +48,7 @@ type options struct {
 	interrupts <-chan os.Signal
 	release    func() // gives interrupts their default action back, so a second one ends the program
 	stdin      io.Reader
+	noTidy     bool // ajar init -go skips go mod tidy, for tests without a network
 }
 
 // WithModules adds host modules to every sandbox the CLI creates, and their
@@ -123,7 +124,8 @@ func (e signalError) Error() string { return e.sig.String() }
 const usage = `usage: ajar [-C dir] <command> [arguments]
 
 Commands:
-  init                         create a project: ajar.json, main.js, a test and the types
+  init [-go [-module path]]    create a project: ajar.json, main.js, a test and the types;
+                               -go adds a Go program with ajar and a host module built in
   run [flags] [entry] [-- args...]
                                load the entry module, call its main (or fn) with
                                args, and run until nothing is pending
