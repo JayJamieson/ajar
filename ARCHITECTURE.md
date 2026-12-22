@@ -233,13 +233,14 @@ A child costs a process. On linux/amd64 a small one measured 9 to 17 ms to start
 
 | Command | What it does |
 | --- | --- |
-| `ajar init` | Write `ajar.json`, `main.js`, a module with a test, `jsconfig.json` and the types. Keep any file that exists. |
+| `ajar init [-go [-module path]]` | Write `ajar.json`, `main.js`, a module with a test, `jsconfig.json` and the types. Keep any file that exists. `-go` adds a Go program that builds the CLI with a host module. |
 | `ajar run [flags] [entry] [-- args...]` | Load the entry, call its entry function (`main`, or `-export fn`) with `args`, and run until nothing is pending. Exit 1 on an uncaught error. `-memory`, `-cpus`, `-pids` and `-cgroup-parent` run it in a child process in a cgroup with those limits, defaulting to 512M, 2 CPUs and 128 pids. |
 | `ajar call <file> <fn> [json args]` | Call one export and print its JSON result. The arguments are a JSON array. |
 | `ajar check` | Parse the entry and test files and resolve their imports, without running anything. |
 | `ajar types [-o dir]` | Write `.d.ts` files for the globals and every module in the binary. |
 | `ajar test` | Run `**/*.test.js` files, each in a new sandbox with a fake clock and a fixed random seed. |
 | `ajar repl` | Evaluate JavaScript at a prompt, in a sandbox built as for `ajar run`. |
+| `ajar version` | Print the version from the binary's build information. `-version` is the same. |
 
 `ajar.json` in the working directory, or in `-C dir`, sets the source (`dir` or `s3`), the entry, `run.export`, `limits.deadlineMs` (the `CallTimeout`), `gostd` limits and `test.include`.
 
@@ -256,6 +257,12 @@ func main() {
 	cli.Main(cli.WithModules(geo, storage), cli.WithGrants(map[string]any{"inbox": inbox}))
 }
 ```
+
+`ajar init -go` writes such a program: `go.mod`, a `main.go` that calls `cli.Main` first, an example host module `app:text` in `text.go`, a module and test that use it, and `types/app-text.d.ts`. The ajar binary does not contain `app:text`, so init writes a fixed copy of that file, and a test checks it against what the project's own `go run . types` writes. Plain `ajar init` never uses the network. With `-go`, init runs `go mod tidy` on a `go.mod` it wrote, and keeps an existing `go.mod` untouched, with a note when it lacks ajar.
+
+The new `go.mod` requires the binary's own ajar version only when a module proxy can serve it: a release that `go install` built, or the ajar dependency of a program that embeds the CLI without a `replace`. A build from a checkout stamps the tag only at a tagged commit. Otherwise it stamps a pseudo-version for a commit that may never have been pushed, or a `+dirty` version that no commit holds. In those cases `go.mod` has no `require` line, because `go.mod` takes no `latest`, and `go mod tidy` adds the latest release.
+
+`ajar version` reads `runtime/debug.ReadBuildInfo`, with no linker flags. It prints the module version, then the short commit and `modified` when the build was from a checkout, then the Go version and platform. In a program that embeds the CLI, the first line is the program's and a second line gives the ajar it requires, with any replacement. It runs before `ajar.json` is read, so a broken project does not stop it.
 
 ## What consumers build
 
