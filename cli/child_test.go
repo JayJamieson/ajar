@@ -18,6 +18,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("CLI_TEST_RUN_WITHOUT_MAIN") != "" {
+		// A program that embeds the CLI and calls Run instead of Main.
+		os.Exit(cli.Run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	}
 	cli.ServeChild()
 	os.Exit(m.Run())
 }
@@ -156,6 +160,21 @@ func TestRunInAChildInterrupted(t *testing.T) {
 	code, out, errOut := interruptAfter(t, dir, "ticked", "run", "-cpus", "0.5")
 	if code != 130 {
 		t.Errorf("exit %d, stdout %q, stderr %q; want 130", code, out, errOut)
+	}
+}
+
+// A program that calls cli.Run without cli.Main cannot serve ajar run's
+// child, and says so at once rather than at StartTimeout.
+func TestRunInAChildNeedsMain(t *testing.T) {
+	cgroupParent(t)
+	leakcheck.Check(t)
+	t.Setenv("CLI_TEST_RUN_WITHOUT_MAIN", "1")
+	dir := sbtest.WriteDir(t, map[string]string{"main.js": ``})
+	start := time.Now()
+	code, _, errOut := ajar(t, dir, nil, "run", "-pids", "64")
+	t.Logf("stderr:\n%s", errOut)
+	if code != 1 || !strings.Contains(errOut, "ajar run's limit flags need cli.Main") || time.Since(start) > 2*time.Second {
+		t.Errorf("exit %d after %v, stderr %q; want 1, quickly, naming cli.Main", code, time.Since(start), errOut)
 	}
 }
 

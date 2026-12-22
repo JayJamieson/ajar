@@ -115,6 +115,18 @@ $ ajar -C scripts call main.js greet '["world"]'
 
 The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `ajar init` writes a project that passes `ajar test` straight away, and never overwrites a file. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. `ajar repl` has the same globals and modules as `ajar run`, awaits a promise before printing it, and lets you declare a `let` or `const` again. An `ajar.json` in the project directory sets the source, entry module and limits. `ajar run -memory 256M` runs a long-lived script in a child process with a memory, CPU and pids limit, under `systemd-run --user --scope -p Delegate=yes` or a delegated cgroup named with `-cgroup-parent`. The entry function, its arguments and its exit status work the same there.
 
+### Embedding the CLI
+
+To put your own host modules in the `ajar` command, build your own binary around `cli.Main`, and make it the first call in `main`:
+
+```go
+func main() {
+	cli.Main(cli.WithModules(geo, storage))
+}
+```
+
+`ajar run`'s limit flags start the binary again as the script's child process, and only `cli.Main` serves it there. A program that calls `cli.Run` itself can use every command, but not the limit flags. In the child, `cli.Run` fails at once and says so.
+
 ## Features
 
 - **Sandboxes.** One Ekuma VM per sandbox, owned by one goroutine, with timers and an event loop. Every method is safe from any goroutine. A sandbox that hits a deadline or a host panic is poisoned, and you replace it.

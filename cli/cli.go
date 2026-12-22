@@ -153,9 +153,17 @@ that dies for another reason with status 1, each with one line saying why.
 // Run runs one command line, writing to stdout and stderr, and returns the
 // exit status: 0 on success, 1 when a script or test fails, 2 for a usage
 // error, and 128 plus the signal's number when ctx ended with the cause Main
-// gives it for a signal. ajar run's limit flags work only in a program that
-// starts with Main.
+// gives it for a signal.
+//
+// A program that embeds the CLI must call Main, not Run, as the first thing
+// in main if it wants ajar run's limit flags. They start the program again
+// as the script's child process, and only Main serves it there. Run called
+// in that child fails at once, saying so.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...Option) int {
+	if os.Getenv("AJAR_PROC_CHILD") != "" { // proc's mark on a child, which Main would have served
+		fmt.Fprintln(stderr, "ajar: ajar run's limit flags need cli.Main as the first call in main, and this program called cli.Run instead")
+		return 2
+	}
 	var o options
 	for _, opt := range opts {
 		opt(&o)
