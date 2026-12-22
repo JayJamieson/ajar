@@ -12,11 +12,16 @@ import (
 )
 
 // delegatedParent finds a cgroup for the script's child when -cgroup-parent
-// is not given. If this process is alone in its cgroup and may write to it,
+// is not given. cgroup v2 gives a cgroup's children controllers only while
+// it holds no processes, so the child's parent must be a cgroup that ajar
+// is not in.
+//
+// Under a unit with Delegate=yes and DelegateSubgroup=main, systemd has
+// already started ajar in <unit>/main and left <unit> empty, so it returns
+// <unit>/sandboxes. If ajar is instead alone in a cgroup it may write to,
 // as it is when systemd-run --scope -p Delegate=yes starts it, it moves
-// itself into <cgroup>/main and returns <cgroup>/sandboxes, because cgroup
-// v2 gives a cgroup's children controllers only while it holds no
-// processes. Otherwise it returns an error that says how to run ajar.
+// itself into <cgroup>/main and returns <cgroup>/sandboxes. Otherwise it
+// returns an error that says how to run ajar.
 func delegatedParent() (string, error) {
 	data, err := os.ReadFile("/proc/self/cgroup")
 	if err != nil {
@@ -25,6 +30,9 @@ func delegatedParent() (string, error) {
 	own, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "0::")
 	if !ok || strings.Contains(own, "\n") {
 		return "", errors.New("-memory, -cpus and -pids need cgroup v2, and this system does not use it alone")
+	}
+	if unit := path.Dir(own); path.Base(own) == "main" && unit != own && empty(unit) {
+		return path.Join(unit, "sandboxes"), nil
 	}
 	dir := "/sys/fs/cgroup" + own
 	procs, err := os.ReadFile(dir + "/cgroup.procs")
@@ -43,6 +51,18 @@ func delegatedParent() (string, error) {
 		return "", noDelegation(own, err.Error())
 	}
 	return path.Join(own, "sandboxes"), nil
+}
+
+// empty reports whether cgroup holds no processes and this process may make
+// a cgroup in it.
+func empty(cgroup string) bool {
+	dir := "/sys/fs/cgroup" + cgroup
+	procs, err := os.ReadFile(dir + "/cgroup.procs")
+	if err != nil || len(strings.Fields(string(procs))) > 0 {
+		return false
+	}
+	err = os.Mkdir(dir+"/sandboxes", 0o755)
+	return err == nil || errors.Is(err, os.ErrExist)
 }
 
 func noDelegation(own, why string) error {

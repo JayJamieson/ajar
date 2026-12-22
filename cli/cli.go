@@ -144,8 +144,10 @@ A limit of 0 means none.
   -cpus n               cpu.max in CPUs, such as 1.5 (default 2)
   -pids n               pids.max, the threads and processes it may have (default 128)
   -cgroup-parent path   the delegated cgroup to make its cgroup in
-                        (default $AJAR_CGROUP_PARENT, else the cgroup this
-                        process is alone in, such as a systemd-run scope)
+                        (default $AJAR_CGROUP_PARENT, else the systemd unit
+                        ajar runs in with Delegate=yes and DelegateSubgroup=main,
+                        else the cgroup it is alone in, such as a systemd-run
+                        scope with Delegate=yes)
 A child the kernel kills for its memory ends ajar with status 137, and one
 that dies for another reason with status 1, each with one line saying why.
 `

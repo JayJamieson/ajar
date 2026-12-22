@@ -79,8 +79,10 @@ func TestRunFlagErrors(t *testing.T) {
 // Without a cgroup to use, ajar run's limits fail with the command that
 // gives it one.
 func TestRunWithoutDelegation(t *testing.T) {
+	if os.Getenv("AJAR_CGROUP_PARENT") != "" {
+		t.Skip("scripts/cgroup-test.sh gives this process a delegated unit, which ajar finds")
+	}
 	leakcheck.Check(t)
-	t.Setenv("AJAR_CGROUP_PARENT", "")
 	dir := sbtest.WriteDir(t, map[string]string{"main.js": ``})
 	code, _, errOut := ajar(t, dir, nil, "run", "-memory", "64M")
 	want := "systemd-run"
@@ -137,6 +139,19 @@ func TestRunInAChildCallsTheEntryFunction(t *testing.T) {
 	code, out, errOut = ajar(t, dir, nil, "run", "-memory", "256M", "-export", "missing", "app.js")
 	if code != 2 || !strings.Contains(errOut, `app.js has no exported function "missing"`) {
 		t.Errorf("-export missing: exit %d, stdout %q, stderr %q; want a usage error", code, out, errOut)
+	}
+}
+
+// Under a unit with Delegate=yes and DelegateSubgroup=main, as
+// scripts/cgroup-test.sh runs the tests, ajar finds the unit by itself.
+func TestRunInAChildFindsItsUnit(t *testing.T) {
+	cgroupParent(t)
+	leakcheck.Check(t)
+	t.Setenv("AJAR_CGROUP_PARENT", "")
+	dir := sbtest.WriteDir(t, map[string]string{"main.js": `console.log("in a child")`})
+	code, out, errOut := ajar(t, dir, nil, "run", "-pids", "64")
+	if code != 0 || out != "in a child\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
 

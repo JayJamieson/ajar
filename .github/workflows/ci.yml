@@ -35,3 +35,15 @@ jobs:
       - run: |
           sudo env "PATH=$PATH" "GOCACHE=$(go env GOCACHE)" "GOMODCACHE=$(go env GOMODCACHE)" \
             scripts/cgroup-test.sh -race -p 2 ./proc ./cli ./examples/supervisor
+      # The documented ways to give ajar run a cgroup, as root: a scope it
+      # divides itself, and a service with DelegateSubgroup=main.
+      - run: |
+          go build -o /tmp/ajar ./cmd/ajar
+          mkdir /tmp/leak
+          echo 'const a = []; for (;;) a.push(new Array(1e6).fill(0));' > /tmp/leak/main.js
+          for how in "--scope" "--wait --pipe --collect -p DelegateSubgroup=main"; do
+            status=0
+            sudo systemd-run $how --quiet -p Delegate=yes -- /tmp/ajar -C /tmp/leak run -memory 64M || status=$?
+            echo "systemd-run $how: exit $status"
+            [ "$status" = 137 ]
+          done
