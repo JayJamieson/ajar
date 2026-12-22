@@ -233,13 +233,15 @@ A child costs a process. On linux/amd64 a small one measured 9 to 17 ms to start
 
 | Command | What it does |
 | --- | --- |
-| `ajar run [entry]` | Load the entry and run until nothing is pending. Exit 1 on an uncaught error. |
+| `ajar run [-export fn] [entry] [-- args...]` | Load the entry, call its entry function with `args`, and run until nothing is pending. Exit 1 on an uncaught error. |
 | `ajar call <file> <fn> [json args]` | Call one export and print its JSON result. The arguments are a JSON array. |
 | `ajar check` | Parse the entry and test files and resolve their imports, without running anything. |
 | `ajar types [-o dir]` | Write `.d.ts` files for the globals and every module in the binary. |
 | `ajar test` | Run `**/*.test.js` files, each in a new sandbox with a fake clock and a fixed random seed. |
 
-`ajar.json` in the working directory, or in `-C dir`, sets the source (`dir` or `s3`), the entry, `limits`, `gostd` limits and `test.include`. Test files import `test`, `advance`, `assert` and `assertEqual` from `ajar:test`. `advance(ms)` moves the fake clock to each due timer in turn, so a 10-second interval fires six times in `advance(60_000)`.
+`ajar.json` in the working directory, or in `-C dir`, sets the source (`dir` or `s3`), the entry, `run.export`, `limits`, `gostd` limits and `test.include`.
+
+The entry function of `ajar run` is `-export`, else `run.export`, else `main`. It gets the arguments after `--` as an array of strings. An entry without `main` runs as a plain module, and a name given explicitly that is not an exported function is a usage error. `ajar run` loads a generated module, `ajar-run.js`, which imports the entry and hands the function to `ajar:run`. The function starts in a step of `Run`, after a `Host.GoWait` promise that the CLI releases once `Load` returns. So it is bounded like `Run`, by the command's context and Ctrl-C, with no per-call deadline or budget, and no request comes between `Load` and `Run` to fire the entry's timers outside `Run`. After it settles, the loop runs until nothing is pending. A throw or rejection exits 1. A returned integer from 0 to 255 is the exit status, and any other value is ignored. Test files import `test`, `advance`, `assert` and `assertEqual` from `ajar:test`. `advance(ms)` moves the fake clock to each due timer in turn, so a 10-second interval fires six times in `advance(60_000)`.
 
 A consumer who needs their own host modules in the CLI builds their own binary:
 
