@@ -145,13 +145,15 @@ func (c completion) settle(ctx context.Context) error {
 }
 
 // goAsync implements Host.Go, and Host.GoWait when blocked is non-nil.
-func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
+func (s *sandbox) goAsync(ctx context.Context, work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
 	p, res := s.vm.NewPromise()
 	s.pending++
 	s.lastOp++
 	c := completion{op: s.lastOp, res: res}
 	if blocked != nil {
-		s.waits[c.op] = blocked
+		// Work whose ctx has ended is about to return, though its goroutine
+		// may not have seen it yet and blocked may still report it waiting.
+		s.waits[c.op] = func() bool { return ctx.Err() == nil && blocked() }
 	}
 	if s.rep != nil {
 		// A replay never runs Go work. The journal says when the operation
@@ -161,7 +163,7 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked f
 	}
 	life := s.life
 	go func() {
-		c.v, c.err, c.panic = runWork(work, life)
+		c.v, c.err, c.panic = s.runWork(ctx, work)
 		if life.Err() != nil {
 			return // closed or poisoned, so nothing will receive c
 		}
@@ -173,14 +175,17 @@ func (s *sandbox) goAsync(work func(ctx context.Context) (any, error), blocked f
 	return p
 }
 
-// runWork calls work, recovering a panic so that it poisons the sandbox
-// instead of crashing the program.
-func runWork(work func(context.Context) (any, error), ctx context.Context) (v any, err error, panicked any) {
+// runWork calls work with a context that ends with ctx or with the sandbox,
+// recovering a panic so that it poisons the sandbox instead of crashing the
+// program.
+func (s *sandbox) runWork(ctx context.Context, work func(context.Context) (any, error)) (v any, err error, panicked any) {
 	defer func() {
 		if p := recover(); p != nil {
 			panicked = fmt.Sprintf("in Host.Go work: %v", p)
 		}
 	}()
+	ctx, done := s.work.derive(ctx)
+	defer done()
 	v, err = work(ctx)
 	return v, err, nil
 }

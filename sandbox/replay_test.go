@@ -147,8 +147,8 @@ func TestReplayOfTruncatedJournal(t *testing.T) {
 func goValue(v func() (any, error)) sandbox.Installer {
 	return sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
-		value := vm.FuncOf("value", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
-			return h.Go(func(context.Context) (any, error) { return v() }), nil
+		value := vm.FuncOf("value", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
+			return h.Go(ctx, func(context.Context) (any, error) { return v() }), nil
 		})
 		return h.DefineModule("app:go", vm.NewSyntheticModule("app:go", map[string]ekuma.Value{"value": value}))
 	})
@@ -367,8 +367,8 @@ func TestReplayOfCloseWhileACallWaits(t *testing.T) {
 	ctx := testContext(t)
 	waits := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
-		wait := vm.FuncOf("wait", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
-			return h.Go(func(ctx context.Context) (any, error) { <-ctx.Done(); return nil, ctx.Err() }), nil
+		wait := vm.FuncOf("wait", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
+			return h.Go(ctx, func(ctx context.Context) (any, error) { <-ctx.Done(); return nil, ctx.Err() }), nil
 		})
 		return h.DefineModule("app:wait", vm.NewSyntheticModule("app:wait", map[string]ekuma.Value{"wait": wait}))
 	})
@@ -402,8 +402,8 @@ func TestReplayWhenGoWorkReadsTheClock(t *testing.T) {
 	ctx := testContext(t)
 	breaksTheRule := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
-		now := vm.FuncOf("now", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
-			return h.Go(func(context.Context) (any, error) { return float64(h.Clock().Now().UnixMilli()), nil }), nil
+		now := vm.FuncOf("now", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
+			return h.Go(ctx, func(context.Context) (any, error) { return float64(h.Clock().Now().UnixMilli()), nil }), nil
 		})
 		return h.DefineModule("app:now", vm.NewSyntheticModule("app:now", map[string]ekuma.Value{"now": now}))
 	})
@@ -495,6 +495,43 @@ func TestReplayCatchesAnEditedResultAtTheHostCall(t *testing.T) {
 	}
 }
 
+// TestReplayOfGoWorkEndedByItsCaller records a host call that its Call does
+// not await. The Call's context ends when it returns, which ends the host
+// function, and a later Call takes the result. The replay must match.
+func TestReplayOfGoWorkEndedByItsCaller(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	wait := host.NewModule("app:wait").Func("wait", host.Fn(func(ctx context.Context, _ struct{}) (string, error) {
+		<-ctx.Done()
+		return "ended: " + context.Cause(ctx).Error(), nil
+	}))
+	cfg := sandbox.Config{
+		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`
+			import { wait } from "app:wait";
+			let p;
+			export function start() { p = wait(); }
+			export async function result() { return await p; }
+		`)}}),
+		Globals: []sandbox.Installer{wait},
+	}
+	var recorded string
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "start")
+		recorded = call(t, sb, "result")
+	})
+	if recorded != `"ended: context canceled"` {
+		t.Fatalf("recorded result() = %s; want the host function ended by start()'s return", recorded)
+	}
+	outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if got := string(outcomes[len(outcomes)-1].Result); got != recorded {
+		t.Errorf("replayed result() = %s, recorded %s", got, recorded)
+	}
+}
+
 const errorsJS = `
 import { explode } from "app:panic";
 export function throws() { throw new TypeError("bad input"); }
@@ -508,8 +545,8 @@ func TestReplayRepeatsErrors(t *testing.T) {
 	ctx := testContext(t)
 	panics := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
-		explode := vm.FuncOf("explode", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
-			return h.Go(func(context.Context) (any, error) { panic("boom") }), nil
+		explode := vm.FuncOf("explode", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
+			return h.Go(ctx, func(context.Context) (any, error) { panic("boom") }), nil
 		})
 		return h.DefineModule("app:panic", vm.NewSyntheticModule("app:panic", map[string]ekuma.Value{"explode": explode}))
 	})

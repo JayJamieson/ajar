@@ -7,8 +7,8 @@
 //		cli.Main(cli.WithModules(geo, storage))
 //	}
 //
-// Every sandbox the commands create installs the platform globals, "ajar:go"
-// and the host modules given to WithModules. The project's ajar.json, read
+// Every sandbox the commands create, ajar repl's included, installs the
+// platform globals, "ajar:go" and the host modules given to WithModules. The project's ajar.json, read
 // from the working directory or the directory given with -C, sets the
 // source, the entry module and function, the limits and which files are
 // tests.
@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,8 +41,10 @@ import (
 type Option func(*options)
 
 type options struct {
-	modules []*host.Module
-	grant   map[string]any
+	modules    []*host.Module
+	grant      map[string]any
+	interrupts <-chan os.Signal
+	stdin      io.Reader
 }
 
 // WithModules adds host modules to every sandbox the CLI creates, and their
@@ -57,18 +60,33 @@ func WithGrants(grant map[string]any) Option {
 	return func(o *options) { o.grant = grant }
 }
 
+// withInterrupts gives Run the process's interrupts. The first one cancels a
+// command, except in ajar repl, which takes each one to stop an evaluation or
+// clear its input.
+func withInterrupts(ch <-chan os.Signal) Option {
+	return func(o *options) { o.interrupts = ch }
+}
+
+// withStdin sets the input of ajar repl, which is os.Stdin by default.
+func withStdin(r io.Reader) Option {
+	return func(o *options) { o.stdin = r }
+}
+
 // Main runs the command line in os.Args and exits with its status. An
-// interrupt cancels the running command.
+// interrupt cancels the running command, and in ajar repl it stops the
+// current evaluation.
 func Main(opts ...Option) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	code := Run(ctx, os.Args[1:], os.Stdout, os.Stderr, opts...)
-	stop()
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	code := Run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, append(slices.Clip(opts), withInterrupts(interrupts))...)
+	signal.Stop(interrupts)
 	os.Exit(code)
 }
 
 const usage = `usage: ajar [-C dir] <command> [arguments]
 
 Commands:
+  init                         create a project: ajar.json, main.js, a test and the types
   run [-export fn] [entry] [-- args...]
                                load the entry module, call its main (or fn) with
                                args, and run until nothing is pending
@@ -76,8 +94,9 @@ Commands:
   check                        parse the entry and test files and resolve their imports
   types [-o dir]               write .d.ts files for the globals and modules (default dir: types)
   test                         run the test files with a fake clock
+  repl                         evaluate JavaScript interactively; Ctrl-C stops an evaluation, Ctrl-D exits
 
--C dir reads ajar.json from dir instead of the working directory.
+-C dir works in dir instead of the working directory. init creates dir if it is missing.
 `
 
 // Run runs one command line, writing to stdout and stderr, and returns the
@@ -104,9 +123,16 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 		fmt.Fprintln(stderr, "ajar:", err)
 		return 1
 	}
-	c := &command{ctx: ctx, cfg: cfg, opts: &o, stdout: stdout, stderr: stderr}
 	cmd, rest := fl.Arg(0), fl.Args()[1:]
+	if o.interrupts != nil && cmd != "repl" {
+		var stop func()
+		ctx, stop = cancelOnInterrupt(ctx, o.interrupts)
+		defer stop()
+	}
+	c := &command{ctx: ctx, cfg: cfg, opts: &o, stdout: stdout, stderr: stderr}
 	switch cmd {
+	case "init":
+		return c.init(rest)
 	case "run":
 		return c.run(rest)
 	case "call":
@@ -117,10 +143,30 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts ...O
 		return c.types(rest)
 	case "test":
 		return c.test(rest)
+	case "repl":
+		return c.repl(rest)
 	}
 	fmt.Fprintf(stderr, "ajar: unknown command %q\n\n", cmd)
 	fl.Usage()
 	return 2
+}
+
+// cancelOnInterrupt returns a context that ends at the first interrupt, and
+// a function that releases it.
+func cancelOnInterrupt(ctx context.Context, interrupts <-chan os.Signal) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-interrupts:
+			cancel()
+		case <-done:
+		}
+	}()
+	return ctx, func() {
+		close(done)
+		cancel()
+	}
 }
 
 // command is one invocation.
@@ -310,19 +356,7 @@ func (c *command) types(args []string) int {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return c.fail(err)
 	}
-	files := []struct{ name, body string }{
-		{"platform.d.ts", platform.DTS()},
-		{"ajar-host.d.ts", host.LibDTS()},
-		{"ajar-go.d.ts", gostd.DTS()},
-		{"ajar-test.d.ts", testDTS},
-	}
-	if len(c.opts.grant) > 0 {
-		files = append(files, struct{ name, body string }{"ajar-go-granted.d.ts", gostd.GrantedDTS(c.opts.grant)})
-	}
-	for _, m := range c.opts.modules {
-		files = append(files, struct{ name, body string }{fileName(m.Name()) + ".d.ts", m.DTS()})
-	}
-	for _, f := range files {
+	for _, f := range c.opts.typeFiles() {
 		p := filepath.Join(dir, f.name)
 		if err := os.WriteFile(p, []byte(f.body), 0o644); err != nil {
 			return c.fail(err)
@@ -330,6 +364,28 @@ func (c *command) types(args []string) int {
 		fmt.Fprintln(c.stdout, p)
 	}
 	return 0
+}
+
+// file is a file the CLI writes: a name and its contents.
+type file struct{ name, body string }
+
+// typeFiles returns the .d.ts files for the globals, the library modules and
+// the binary's grants and host modules, as ajar types and ajar init write
+// them.
+func (o *options) typeFiles() []file {
+	files := []file{
+		{"platform.d.ts", platform.DTS()},
+		{"ajar-host.d.ts", host.LibDTS()},
+		{"ajar-go.d.ts", gostd.DTS()},
+		{"ajar-test.d.ts", testDTS},
+	}
+	if len(o.grant) > 0 {
+		files = append(files, file{"ajar-go-granted.d.ts", gostd.GrantedDTS(o.grant)})
+	}
+	for _, m := range o.modules {
+		files = append(files, file{fileName(m.Name()) + ".d.ts", m.DTS()})
+	}
+	return files
 }
 
 // fileName turns a module name such as "app:geo" into "app-geo".

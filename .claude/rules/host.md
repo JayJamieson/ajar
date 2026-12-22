@@ -21,7 +21,7 @@ paths:
 - A function takes one argument, and passing more rejects with `TypeError`. An `A` of `struct{}` means no argument, and an `R` of `struct{}` resolves to `undefined`.
 - Every error rejects the promise. None throws synchronously.
 - A Go error becomes a `HostError` with its own message only if the error, or one it wraps, has a `Code() string`. Otherwise the message is "host function failed" with code `ERR_HOST`. This keeps paths and other internal details in Go. Cause objects and Go stacks never cross.
-- The Go function runs with the context of the JavaScript call that made it. That context ends when the `Call` or `Run` ends, so a host call that was not awaited is cancelled then, and its side effect can land after `Call` returns.
+- The native passes the JavaScript call's context to `Host.Go`, and the Go function runs with the context `Host.Go` derives from it. That context ends when the `Call` or `Run` ends, so a host call that was not awaited is cancelled then, and its side effect can land after `Call` returns (`TestUnawaitedCallEndsWithItsCall`). It also ends when the function returns.
 - Each call reports a `Host.Effect` named `module.function` with the argument's JSON, so a replay that calls something different diverges.
 - `Module.Func` rejects reserved words as export names, so `delete` is not allowed.
 

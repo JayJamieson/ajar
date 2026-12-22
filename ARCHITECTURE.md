@@ -64,7 +64,7 @@ A consumer calls `sb.Call(ctx, "fromAuckland", args)`, and the script awaits `di
                            JS: await distance({...})
                              shim encodes arg to JSON
                              native charges budget
-                             Host.Go(work) ------------------>  decode JSON into A
+                             Host.Go(ctx, work) ------------->  decode JSON into A
                              returns a promise                  f(ctx, a)
                          wait for: timer | completion |               |
                                    queued request                     |
@@ -81,8 +81,8 @@ A consumer calls `sb.Call(ctx, "fromAuckland", args)`, and the script awaits `di
 1. `Call` wraps the method and arguments in a request, puts it on the owner goroutine's queue, and waits for the reply.
 2. The owner goroutine takes requests one at a time, in FIFO order. It derives the call's context from the caller's context, `Limits.Deadline` (starting now), a fresh `limits.Budget`, and the sandbox's own lifetime.
 3. It fires the timers that are due, decodes the arguments with the VM's `JSON.parse`, and invokes the exported function. The argument bytes are charged to the budget.
-4. The script calls `distance(args)`. The JavaScript shim encodes the argument to JSON and calls the Go native. The native charges one host call and the argument's bytes, reports the call as a `Host.Effect`, and hands the Go function to `Host.Go`. JavaScript gets a promise back at once.
-5. `Host.Go` starts a goroutine. It decodes the JSON into the function's argument type and calls it with the context of the JavaScript call that made it.
+4. The script calls `distance(args)`. The JavaScript shim encodes the argument to JSON and calls the Go native. The native charges one host call and the argument's bytes, reports the call as a `Host.Effect`, and hands the Go function and the JavaScript call's context to `Host.Go`. JavaScript gets a promise back at once.
+5. `Host.Go` starts a goroutine with a context derived from the JavaScript call's, which also ends if the sandbox is closed or poisoned. The goroutine decodes the JSON into the function's argument type and calls the function with that context.
 6. The goroutine sends its result to the completions channel. A panic is caught and re-raised on the owner goroutine, where it poisons the sandbox.
 7. The owner goroutine takes the completion and resolves the promise. Ekuma's `PromiseResolver.Resolve` runs pending promise jobs before it returns. In those jobs the shim charges the result's bytes to the budget, and the script's `await` continues.
 8. When the exported function's promise settles, the owner fires due timers again, encodes the result with `JSON.stringify`, charges its bytes, and replies. `undefined` becomes `null`. A rejection becomes a `*sandbox.ScriptError`.
@@ -133,7 +133,7 @@ A request's deadline is the earlier of `Limits.Deadline`, which starts when the 
 
 **Poison and replace.** A context that stops JavaScript leaves an Ekuma VM unusable, and every method on it panics. So the sandbox keeps its own poisoned flag and never touches the VM again. `Poisoned()` reports true, and every later request fails fast with an error that matches `ErrPoisoned` and the original cause. The consumer builds a replacement from the same `Config`. The compile cache makes that cheap. A new sandbox with `platform.Core` and one host module, then a `Load`, a `Call` and `Close`, measured 1.4 ms in total. Module-level variables survive between calls on one sandbox, but not a replacement, so treat them as a cache, never as storage.
 
-**`ErrStalled`.** A `Call` or `Load` whose promise is pending returns `ErrStalled` once no timer is pending and every Go operation in flight is `Host.GoWait` work that reports itself blocked. Nothing left could settle the promise, so waiting for the deadline would only waste it. The sandbox stays usable. `Run` returns in the same state.
+**`ErrStalled`.** A `Call` or `Load` whose promise is pending returns `ErrStalled` once no timer is pending and every Go operation in flight is `Host.GoWait` work that reports itself blocked. `GoWait` work whose caller's context has ended is about to return, so it never counts as blocked. Nothing left could settle the promise, so waiting for the deadline would only waste it. The sandbox stays usable. `Run` returns in the same state.
 
 **`Close`.** It is idempotent and waits for the owner goroutine to exit. It ends the contexts of all Go work, runs the `Host.Cleanup` functions newest first, then returns the journal's first error, if any. It must not be called from a host function running in the same sandbox.
 
@@ -146,7 +146,7 @@ An `Installer` has one method, `Install(h Host) error`. `platform.Core()`, a `*h
 - **The VM and its inputs.** `VM`, `Clock`, `Rand` and `Log`.
 - **Timers.** `SetTimer`, `ClearTimer`, and `NextTimer`, which `ajar:test` uses to step a fake clock from one due timer to the next.
 - **Modules.** `DefineModule` makes a module importable under a bare specifier such as `app:geo`. Defining a name twice fails `New`. `Module` looks one up.
-- **Go work.** `Go` runs work on a goroutine and returns a promise that the owner settles. `GoWait` does the same for work that only this sandbox's JavaScript can let finish, and takes a `blocked` probe for stall detection. `Cleanup` registers a function that runs once on the owner goroutine when the sandbox closes or is poisoned.
+- **Go work.** `Go` runs work on a goroutine and returns a promise that the owner settles. `GoWait` does the same for work that only this sandbox's JavaScript can let finish, and takes a `blocked` probe for stall detection. Both take the caller's context. Work's context carries the caller's values, and ends when the caller's context ends or when the sandbox is closed or poisoned. `Cleanup` registers a function that runs once on the owner goroutine when the sandbox closes or is poisoned.
 - **Record and replay.** `Effect` reports something the script did outside the VM. `Unreplayable` marks an installer whose natives read state a journal cannot capture.
 
 An installer uses `Host` only on the owner goroutine, puts every wait behind `Go` or `GoWait`, and releases what it holds in a `Cleanup`.
@@ -193,7 +193,7 @@ Heap memory cannot be limited in-process, because Ekuma has no per-VM accounting
 
 `gostd.Install(opts)` defines two modules. `ajar:go` lets a script allocate primitives that belong to its sandbox. `ajar:go/granted` exports the Go-owned primitives in `Options.Grant` by name, which is how Go and a script share a channel or a lock. The Go types (`Chan[T]`, `Map[K, V]`, `Mutex` and the rest) are safe to share between goroutines and sandboxes.
 
-Elements cross as JSON, by the bridge's rules. Every blocking method returns a promise. It tries the operation on the owner goroutine first. If that would wait, a goroutine started through `Host.Go` or `Host.GoWait` waits instead. `select` is one Go `select`, so a losing case never consumes a value.
+Elements cross as JSON, by the bridge's rules. Every blocking method returns a promise. It tries the operation on the owner goroutine first. If that would wait, a goroutine started through `Host.Go` or `Host.GoWait` waits instead. gostd passes its own context to them, not the JavaScript call's, so an operation that is not awaited outlives the `Call` that started it, as a goroutine does in Go. `select` is one Go `select`, so a losing case never consumes a value.
 
 A sandbox's handles end when the script calls `free()`, when the sandbox closes, or when it is poisoned. `free()` releases what that handle holds at once. On close or poison, a `Host.Cleanup` releases the locks, permits, `WaitGroup` counts and running `Once` the sandbox holds, and waits for gostd's goroutines to exit. So `Close` returns only after no pending `recv()` can take a value.
 
@@ -233,15 +233,19 @@ A child costs a process. On linux/amd64 a small one measured 9 to 17 ms to start
 
 | Command | What it does |
 | --- | --- |
+| `ajar init` | Write `ajar.json`, `main.js`, a module with a test, `jsconfig.json` and the types. Keep any file that exists. |
 | `ajar run [-export fn] [entry] [-- args...]` | Load the entry, call its entry function with `args`, and run until nothing is pending. Exit 1 on an uncaught error. |
 | `ajar call <file> <fn> [json args]` | Call one export and print its JSON result. The arguments are a JSON array. |
 | `ajar check` | Parse the entry and test files and resolve their imports, without running anything. |
 | `ajar types [-o dir]` | Write `.d.ts` files for the globals and every module in the binary. |
 | `ajar test` | Run `**/*.test.js` files, each in a new sandbox with a fake clock and a fixed random seed. |
+| `ajar repl` | Evaluate JavaScript at a prompt, in a sandbox built as for `ajar run`. |
 
 `ajar.json` in the working directory, or in `-C dir`, sets the source (`dir` or `s3`), the entry, `run.export`, `limits`, `gostd` limits and `test.include`.
 
 The entry function of `ajar run` is `-export`, else `run.export`, else `main`. It gets the arguments after `--` as an array of strings. An entry without `main` runs as a plain module, and a name given explicitly that is not an exported function is a usage error. `ajar run` loads a generated module, `ajar-run.js`, which imports the entry and hands the function to `ajar:run`. The function starts in a step of `Run`, after a `Host.GoWait` promise that the CLI releases once `Load` returns. So it is bounded like `Run`, by the command's context and Ctrl-C, with no per-call deadline or budget, and no request comes between `Load` and `Run` to fire the entry's timers outside `Run`. After it settles, the loop runs until nothing is pending. A throw or rejection exits 1. A returned integer from 0 to 255 is the exit status, and any other value is ignored. Test files import `test`, `advance`, `assert` and `assertEqual` from `ajar:test`. `advance(ms)` moves the fake clock to each due timer in turn, so a 10-second interval fires six times in `advance(60_000)`.
+
+`ajar repl` loads a generated entry module whose `evaluate` export runs each entry through `Sandbox.Call`, so `limits.deadlineMs` applies to every entry. A script that declares a top-level `let` or `const` again throws a `SyntaxError`, and rewriting declarations would need a JavaScript parser. Instead each entry runs as a sloppy direct `eval` inside a continuation that the previous entry created. Each entry gets a new lexical scope nested in the last one, so a second `let x` shadows the first, earlier bindings stay visible, `const` stays immutable, and `var` and functions persist through the chain. A function defined before a redeclaration keeps seeing the old binding, unlike the Chrome console. A returned promise is awaited before its result is printed. Between entries, one background `Run` fires timers. An interrupt during an evaluation stops it, which poisons the sandbox. A poisoned sandbox is replaced, and the REPL says that earlier definitions are gone. On a terminal, `golang.org/x/term` gives line editing and history. Piped input gets no prompt, so stdout holds only results and console output.
 
 A consumer who needs their own host modules in the CLI builds their own binary:
 

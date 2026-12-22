@@ -69,6 +69,33 @@ A sandbox gets only what `Config.Globals` installs. Without `platform.Core()`, a
 
 ## Use the CLI
 
+Start a project, test it, run it, and try code at a prompt:
+
+```sh
+$ ajar init
+created ajar.json
+created main.js
+...
+$ ajar test
+  greet.test.js
+    greet says hello            ok
+    timers run on a fake clock  ok  (clock advanced 60s)
+2 passed
+$ ajar run -- you
+Hello, you!
+exit 0 · idle · 9ms
+$ ajar repl
+ajar repl. Ctrl-C stops an evaluation or clears the line, Ctrl-D exits.
+> let x = 1
+undefined
+> Promise.resolve(x + 41)
+42
+> import("./greet.js").then((m) => m.greet("you"))
+"Hello, you!"
+```
+
+Run a script, or call one of its exports:
+
 ```sh
 $ cat hello.js
 setTimeout(() => console.log("hello after 100ms"), 100);
@@ -87,7 +114,7 @@ $ ajar -C scripts call main.js greet '["world"]'
 
 `ajar run` calls the entry's `main` export, if it has one, with the arguments after `--` as an array of strings. `-export fn`, or `"run": {"export": "fn"}` in `ajar.json`, names another export. `main` runs like the rest of the program, until nothing is pending, and the per-call deadline does not stop it. A returned integer from 0 to 255 is the exit status.
 
-The commands are `run`, `call`, `check`, `types` and `test`. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. An `ajar.json` in the project directory sets the source, entry module and limits.
+The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `ajar init` writes a project that passes `ajar test` straight away, and never overwrites a file. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. `ajar repl` has the same globals and modules as `ajar run`, awaits a promise before printing it, and lets you declare a `let` or `const` again. An `ajar.json` in the project directory sets the source, entry module and limits.
 
 ## Features
 

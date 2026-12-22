@@ -61,21 +61,27 @@ type Host interface {
 	Module(name string) *ekuma.Module
 	// Go runs work on a new goroutine and returns a promise that the owner
 	// goroutine settles with work's result: fulfilled with the value (converted
-	// as by ekuma.VM.ValueOf) or rejected with the error. work's context ends
-	// when the sandbox is closed or poisoned, and work must then return
-	// promptly. A pending Go operation keeps Run going and a waiting Call from
-	// reporting ErrStalled.
-	Go(work func(ctx context.Context) (any, error)) ekuma.Value
+	// as by ekuma.VM.ValueOf) or rejected with the error. work's context is
+	// derived from ctx and carries its values. It ends when ctx ends, with
+	// ctx's cause, or when the sandbox is closed or poisoned, with ErrClosed
+	// or the poisoned error, and work must then return promptly. It is also
+	// cancelled once work returns. A host function usually passes the context
+	// it was called with, so that the work ends with the Call or Run that made
+	// it. If only ctx has ended, the promise still settles with what work
+	// returns. Once the sandbox has ended, nothing settles it. A pending Go
+	// operation keeps Run going and a waiting Call from reporting ErrStalled.
+	Go(ctx context.Context, work func(ctx context.Context) (any, error)) ekuma.Value
 	// GoWait is Go for work that waits on something only this sandbox's
 	// JavaScript can change, such as a lock the sandbox holds itself. While
 	// no JavaScript runs, the owner goroutine calls blocked to ask whether
 	// work is stuck until JavaScript acts. blocked must be quick, and must
-	// report false once work has finished or is about to. When no timer is
-	// pending and every pending Go operation is GoWait work whose blocked
-	// reports true, a waiting Call or Load returns ErrStalled and Run
-	// returns, instead of waiting for a deadline. A journal records the
-	// answer, and Replay never calls blocked.
-	GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value
+	// report false once work has finished or is about to. Once ctx has ended,
+	// the sandbox counts work as about to return and stops calling blocked.
+	// When no timer is pending and every pending Go operation is GoWait work
+	// whose blocked reports true, a waiting Call or Load returns ErrStalled
+	// and Run returns, instead of waiting for a deadline. A journal records
+	// the answer, and Replay never calls blocked.
+	GoWait(ctx context.Context, work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value
 	// Cleanup registers f to run once, on the owner goroutine, when the
 	// sandbox is closed or poisoned: after Go work's contexts have ended and
 	// before Close, or the call that poisoned the sandbox, returns. Cleanups
@@ -117,11 +123,11 @@ func (h host) SetTimer(fn ekuma.Value, delay time.Duration, repeat bool) int {
 }
 func (h host) DefineModule(name string, m *ekuma.Module) error { return h.s.defineModule(name, m) }
 func (h host) Module(name string) *ekuma.Module                { return h.s.hostModules[name] }
-func (h host) Go(work func(ctx context.Context) (any, error)) ekuma.Value {
-	return h.s.goAsync(work, nil)
+func (h host) Go(ctx context.Context, work func(ctx context.Context) (any, error)) ekuma.Value {
+	return h.s.goAsync(ctx, work, nil)
 }
-func (h host) GoWait(work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
-	return h.s.goAsync(work, blocked)
+func (h host) GoWait(ctx context.Context, work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value {
+	return h.s.goAsync(ctx, work, blocked)
 }
 func (h host) Cleanup(f func())         { h.s.cleanups = append(h.s.cleanups, f) }
 func (h host) Effect(name, data string) { h.s.effect(name, data) }

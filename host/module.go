@@ -14,12 +14,13 @@
 //
 // Each function returns a Promise in JavaScript. The Go function runs on its
 // own goroutine with the context of the JavaScript call that made it, which
-// carries that call's deadline and values and ends when the call ends. A Go
-// error rejects the promise with a HostError, exported by the library module
-// "ajar:host". If the error, or one it wraps, has a Code() string method, the
-// HostError has that code and the error's full text as its message. Otherwise
-// its code is "ERR_HOST" and its message is "host function failed", so
-// internal details stay in Go. A panic poisons the sandbox.
+// carries that call's deadline and values and ends when the call ends or the
+// function returns. A Go error rejects the promise with a HostError, exported
+// by the library module "ajar:host". If the error, or one it wraps, has a
+// Code() string method, the HostError has that code and the error's full
+// text as its message. Otherwise its code is "ERR_HOST" and its message is
+// "host function failed", so internal details stay in Go. A panic poisons
+// the sandbox.
 package host
 
 import (
@@ -179,9 +180,9 @@ func (m *Module) Install(h sandbox.Host) error {
 // goCall is the Go side of one exported function. It returns a promise of the
 // result envelope, which the JavaScript wrapper passes to received.
 func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
-	return func(callCtx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
+	return func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 		arg := args[0].String()
-		budget := limits.FromContext(callCtx)
+		budget := limits.FromContext(ctx)
 		if err := budget.HostCall(); err != nil {
 			return envelope(nil, err), nil
 		}
@@ -189,8 +190,8 @@ func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
 			return envelope(nil, err), nil
 		}
 		h.Effect(name, arg)
-		return h.Go(func(context.Context) (any, error) {
-			out, err := b.call(callCtx, []byte(arg))
+		return h.Go(ctx, func(ctx context.Context) (any, error) {
+			out, err := b.call(ctx, []byte(arg))
 			return envelope(out, err), nil
 		}), nil
 	}

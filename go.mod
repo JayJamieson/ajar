@@ -8,6 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
 	github.com/hajimehoshi/ekuma v0.6.0
 	golang.org/x/net v0.65.0
+	golang.org/x/term v0.49.0
 )
 
 require (
@@ -27,5 +28,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.2 // indirect
 	github.com/aws/smithy-go v1.31.2 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )

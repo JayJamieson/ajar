@@ -330,9 +330,9 @@ func TestStallProbeClockReadIsNotJournaled(t *testing.T) {
 	ctx := testContext(t)
 	waiter := sandbox.InstallerFunc(func(h sandbox.Host) error {
 		vm := h.VM()
-		wait := vm.FuncOf("wait", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+		wait := vm.FuncOf("wait", func(ctx context.Context, _ ekuma.Value, _ []ekuma.Value) (any, error) {
 			deadline := h.Clock().Now().Add(time.Hour)
-			return h.GoWait(
+			return h.GoWait(ctx,
 				func(ctx context.Context) (any, error) { <-ctx.Done(); return nil, ctx.Err() },
 				func() bool { return h.Clock().Now().Before(deadline) },
 			), nil

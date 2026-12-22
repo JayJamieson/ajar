@@ -11,10 +11,10 @@ import (
 	"testing"
 )
 
-// TestLibraryGraphExcludesAWS pins that only the cli package imports the AWS
-// SDK, so a consumer of source.S3 or any other library package never compiles
-// it.
-func TestLibraryGraphExcludesAWS(t *testing.T) {
+// TestLibraryGraphExcludesCLIDeps pins that only the cli package imports the
+// AWS SDK and golang.org/x/term, so a consumer of source.S3 or any other
+// library package never compiles them.
+func TestLibraryGraphExcludesCLIDeps(t *testing.T) {
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(gobin); err != nil {
 		t.Skipf("go command not found: %v", err)
@@ -30,7 +30,7 @@ func TestLibraryGraphExcludesAWS(t *testing.T) {
 		t.Fatalf("go list: %v", err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/aws/") {
+		if strings.HasPrefix(dep, "github.com/aws/") || strings.HasPrefix(dep, "golang.org/x/term") {
 			t.Errorf("a library package depends on %s", dep)
 		}
 	}
@@ -38,7 +38,9 @@ func TestLibraryGraphExcludesAWS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list cli: %v", err)
 	}
-	if !strings.Contains(string(out), "github.com/aws/aws-sdk-go-v2/service/s3") {
-		t.Error("cli no longer imports the AWS SDK; the check above proves nothing")
+	for _, dep := range []string{"github.com/aws/aws-sdk-go-v2/service/s3", "golang.org/x/term"} {
+		if !strings.Contains(string(out), dep) {
+			t.Errorf("cli no longer imports %s; the check above proves nothing for it", dep)
+		}
 	}
 }

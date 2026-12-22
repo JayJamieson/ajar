@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/JayJamieson/ajar/limits"
@@ -251,6 +252,51 @@ func (s *sandbox) runContext(ctx context.Context) (context.Context, context.Canc
 	ctx, cancel := context.WithCancelCause(ctx)
 	stop := context.AfterFunc(s.life, func() { cancel(context.Cause(s.life)) })
 	return ctx, func() { stop(); cancel(nil) }
+}
+
+// workContexts are the contexts of running Go work. Each is derived from the
+// context its caller passed, and the sandbox's end cancels them all before
+// it returns, so the cleanups that run next see them ended. Merging the
+// sandbox's life in with context.AfterFunc would cancel them later, on
+// goroutines of its own.
+type workContexts struct {
+	mu    sync.Mutex
+	cause error // why the sandbox ended, once it has
+	live  map[context.Context]context.CancelCauseFunc
+}
+
+// derive returns a context for Go work that ends with ctx or with the
+// sandbox, and a function to call once the work returns.
+func (w *workContexts) derive(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.cause != nil {
+		cancel(w.cause)
+		return ctx, func() {}
+	}
+	w.live[ctx] = cancel
+	return ctx, func() {
+		w.mu.Lock()
+		delete(w.live, ctx)
+		w.mu.Unlock()
+		cancel(nil)
+	}
+}
+
+// end cancels every context derive has made, and every one it will make,
+// with cause. Only the first cause counts.
+func (w *workContexts) end(cause error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.cause != nil {
+		return
+	}
+	w.cause = cause
+	for _, cancel := range w.live {
+		cancel(cause)
+	}
+	clear(w.live)
 }
 
 // stopped returns the error for an operation that ended because ctx did,
