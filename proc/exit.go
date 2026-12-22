@@ -18,12 +18,19 @@ type exited struct {
 	reason error  // why the parent killed it, or nil if it ended by itself
 	state  string // os.ProcessState.String(), such as "exit status 2"
 	fatal  string // the child's first fatal error line, if any
+	limit  string // what the cgroup reported, for a memory or pids death
+	memory bool   // the kernel killed it for Cgroup.Memory
+	pids   bool   // it died at Cgroup.Pids
 }
 
 func (e *exited) Error() string {
 	switch {
 	case e.reason != nil:
 		return e.reason.Error()
+	case e.memory:
+		return fmt.Sprintf("proc: memory limit exceeded: the kernel killed the child process (%s)", e.limit)
+	case e.pids:
+		return fmt.Sprintf("proc: pids limit exceeded: the child process (%s) could not start a thread: %s", e.limit, e.fatal)
 	case e.fatal != "":
 		return fmt.Sprintf("proc: child process exited (%s): %s", e.state, e.fatal)
 	default:
@@ -32,7 +39,7 @@ func (e *exited) Error() string {
 }
 
 func (e *exited) Is(target error) bool {
-	return target == ErrExited
+	return target == ErrExited || (target == ErrMemoryLimit && e.memory) || (target == ErrPidsLimit && e.pids)
 }
 
 func (e *exited) Unwrap() error { return e.reason }

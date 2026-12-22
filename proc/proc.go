@@ -36,6 +36,11 @@
 // ErrClosed and ErrStalled, with *sandbox.ScriptError and *limits.Error
 // found by errors.As. It differs in these ways:
 //
+//   - With Options.Cgroup, a child the kernel kills for going over its
+//     memory limit fails the request it was serving, and every later one,
+//     with an error that matches ErrMemoryLimit, ErrExited and
+//     sandbox.ErrPoisoned. One that dies at its pids limit matches
+//     ErrPidsLimit instead of ErrMemoryLimit.
 //   - A child that ends for any other reason without Close poisons the
 //     sandbox with an error that matches ErrExited.
 //   - A Load or Call whose context or Limits.Deadline has ended, and whose
@@ -115,6 +120,10 @@ type Options struct {
 	// exit error either way. Go code that writes to fd 2 itself, or holds
 	// os.Stderr from before Main, can make that line wrong.
 	Stderr io.Writer
+	// Cgroup, if set, starts the child in a cgroup v2 of its own with
+	// memory, CPU and process limits. It needs Linux, and elsewhere New
+	// fails with an error that matches errors.ErrUnsupported.
+	Cgroup *Cgroup
 	// Path is the program to start. It must call Main. Empty means this
 	// program's own binary. On Linux that is the file the process started
 	// from, even if it has since been replaced on disk. Elsewhere it is
@@ -128,6 +137,12 @@ var (
 	// parent after a missed deadline. Those errors also match
 	// sandbox.ErrPoisoned.
 	ErrExited = errors.New("proc: child process exited")
+	// ErrMemoryLimit matches the ErrExited errors of a child the kernel
+	// killed for going over Cgroup.Memory.
+	ErrMemoryLimit = errors.New("proc: memory limit exceeded")
+	// ErrPidsLimit matches the ErrExited errors of a child that died
+	// because it could not start a thread or process under Cgroup.Pids.
+	ErrPidsLimit = errors.New("proc: pids limit exceeded")
 )
 
 // childEnv marks a process that New started. Main unsets it. A process that
@@ -173,6 +188,13 @@ func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
 		return nil, fmt.Errorf("proc: Options.StartTimeout is negative (%v)", opts.StartTimeout)
 	case len(opts.Params) > 0 && !json.Valid(opts.Params):
 		return nil, errors.New("proc: Options.Params is not JSON")
+	}
+	if opts.Cgroup != nil {
+		cg := *opts.Cgroup
+		if err := cg.check(); err != nil {
+			return nil, err
+		}
+		opts.Cgroup = &cg
 	}
 	if opts.Grace == 0 {
 		opts.Grace = time.Second

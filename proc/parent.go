@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,9 +26,11 @@ import (
 // the order they make them, and the reader goroutine matches the child's
 // replies to the waiting requests by id.
 type child struct {
-	opts Options
-	cmd  *exec.Cmd
-	tap  *stderrTap
+	opts  Options
+	cmd   *exec.Cmd
+	tap   *stderrTap
+	group *group   // the child's cgroup, or nil
+	end   groupEnd // what the cgroup recorded, set by the reader before finish
 
 	send     chan frame    // frames to the writer goroutine
 	requests *os.File      // the request pipe, closed only by closeRequests
@@ -73,6 +76,25 @@ var _ sandbox.Sandbox = (*child)(nil)
 // start starts the child, with argv0 as its os.Args[0], and waits for its
 // ready frame.
 func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, error) {
+	var g *group
+	if opts.Cgroup != nil {
+		var err error
+		if g, err = newGroup(opts.Cgroup); err != nil {
+			return nil, err
+		}
+	}
+	sb, started, err := startIn(ctx, opts, argv0, g)
+	if g != nil && !started {
+		if rerr := g.remove(opts.Grace); rerr != nil {
+			opts.Log.Warn("proc: removing the child's cgroup", "err", rerr)
+		}
+	}
+	return sb, err
+}
+
+// startIn starts the child, inside g if it is not nil. Once the process has
+// started, the reader goroutine owns g and removes it.
+func startIn(ctx context.Context, opts Options, argv0 string, g *group) (_ sandbox.Sandbox, started bool, _ error) {
 	init, err := marshalFrame(toChild{
 		Op:       opInit,
 		Name:     opts.Name,
@@ -80,20 +102,21 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 		LogLevel: minLevel(opts.Log),
 	}, opts.Params)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	reqR, reqW, err := os.Pipe()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	repR, repW, err := os.Pipe()
 	if err != nil {
 		reqR.Close()
 		reqW.Close()
-		return nil, err
+		return nil, false, err
 	}
 	c := &child{
 		opts:     opts,
+		group:    g,
 		tap:      newStderrTap(opts.Stderr),
 		requests: reqW,
 		send:     make(chan frame),
@@ -113,13 +136,26 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 		c.cmd.Stdout = c.tap.stdout()
 	}
 	c.cmd.WaitDelay = opts.Grace
+	var dir *os.File
+	if g != nil {
+		if dir, err = g.start(c.cmd); err != nil {
+			reqR.Close()
+			repW.Close()
+			reqW.Close()
+			repR.Close()
+			return nil, false, fmt.Errorf("proc: opening the child's cgroup: %w", err)
+		}
+	}
 	err = c.cmd.Start()
 	reqR.Close()
 	repW.Close()
+	if dir != nil {
+		dir.Close()
+	}
 	if err != nil {
 		c.closeRequests()
 		repR.Close()
-		return nil, fmt.Errorf("proc: starting %s: %w", opts.Path, err)
+		return nil, false, fmt.Errorf("proc: starting %s: %w", opts.Path, err)
 	}
 	go c.write()
 	go c.read(repR)
@@ -140,25 +176,27 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 	}
 	select {
 	case f := <-c.ready:
-		return c.started(f)
+		sb, err := c.started(f)
+		return sb, true, err
 	case <-c.dead:
 		select {
 		case f := <-c.ready:
-			return c.started(f)
+			sb, err := c.started(f)
+			return sb, true, err
 		default:
 		}
 		ex := c.poison.Load().cause
 		if !c.hello.Load() {
-			return nil, fmt.Errorf("%w, before it called proc.Main; the program must call proc.Main first in main (or TestMain)", ex)
+			return nil, true, fmt.Errorf("%w, before it called proc.Main; the program must call proc.Main first in main (or TestMain)", ex)
 		}
-		return nil, fmt.Errorf("%w, while it was building its sandbox", ex)
+		return nil, true, fmt.Errorf("%w, while it was building its sandbox", ex)
 	case <-ctx.Done():
 		c.cmd.Process.Kill()
 		<-c.dead
 		if !c.hello.Load() {
-			return nil, fmt.Errorf("proc: ctx ended before the child called proc.Main: %w", context.Cause(ctx))
+			return nil, true, fmt.Errorf("proc: ctx ended before the child called proc.Main: %w", context.Cause(ctx))
 		}
-		return nil, fmt.Errorf("proc: ctx ended while the child was building its sandbox: %w", context.Cause(ctx))
+		return nil, true, fmt.Errorf("proc: ctx ended while the child was building its sandbox: %w", context.Cause(ctx))
 	}
 }
 
@@ -377,6 +415,7 @@ func (c *child) read(r *os.File) {
 	t := time.AfterFunc(c.opts.Grace, func() { c.cmd.Process.Kill() })
 	<-c.exited
 	t.Stop()
+	c.releaseGroup()
 	r.Close()
 	c.finish()
 }
@@ -504,6 +543,9 @@ func (c *child) finish() {
 			reason: c.killReason,
 			state:  c.cmd.ProcessState.String(),
 			fatal:  fatal,
+			limit:  c.limitText(),
+			memory: c.killReason == nil && c.end.oomKill,
+			pids:   c.killReason == nil && !c.end.oomKill && c.end.pidsMax && fatal != "",
 		}})
 	}
 	var final error = sandbox.ErrClosed
@@ -518,6 +560,44 @@ func (c *child) finish() {
 		stopTimers(w)
 		w.reply <- answer{err: final}
 	}
+}
+
+// releaseGroup runs on the reader goroutine once the child is reaped. It
+// reads why the cgroup says the child died, then removes the cgroup, so
+// none outlives Close.
+func (c *child) releaseGroup() {
+	if c.group == nil {
+		return
+	}
+	c.end = c.group.ended(c.cmd.ProcessState)
+	if err := c.group.remove(c.opts.Grace); err != nil {
+		c.opts.Log.Warn("proc: removing the child's cgroup", "err", err)
+	}
+}
+
+// limitText names the limit a memory or pids death hit.
+func (c *child) limitText() string {
+	switch cg := c.opts.Cgroup; {
+	case cg == nil:
+		return ""
+	case c.end.oomKill:
+		return "memory.max " + formatBytes(cg.Memory)
+	default:
+		return "pids.max " + strconv.FormatInt(cg.Pids, 10)
+	}
+}
+
+// formatBytes writes n in the largest binary unit that divides it.
+func formatBytes(n int64) string {
+	for _, u := range []struct {
+		shift uint
+		name  string
+	}{{30, "GiB"}, {20, "MiB"}, {10, "KiB"}} {
+		if n >= 1<<u.shift && n%(1<<u.shift) == 0 {
+			return strconv.FormatInt(n>>u.shift, 10) + " " + u.name
+		}
+	}
+	return strconv.FormatInt(n, 10) + " bytes"
 }
 
 // saturatingAdd adds two positive durations, so that a Limits.Deadline such

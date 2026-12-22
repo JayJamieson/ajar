@@ -52,6 +52,9 @@ func TestMain(m *testing.M) {
 	case "replaced":
 		proc.Main(build)
 		os.Exit(replaced())
+	case "cgcrash":
+		proc.Main(build)
+		os.Exit(cgCrash())
 	}
 	// In a child this serves the sandbox and exits. Here it returns.
 	proc.Main(build)
