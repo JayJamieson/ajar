@@ -176,7 +176,10 @@ func Main(build Builder) {
 // whatever ctx allows. If the child exits before it is ready, the error
 // matches ErrExited. New fails in a child process, so a child sandbox cannot
 // start children of its own.
-func New(ctx context.Context, opts Options) (sandbox.Sandbox, error) {
+//
+// The returned Sandbox is a sandbox.Sandbox. Its Done and Exit methods tell
+// the program when the child ended and why.
+func New(ctx context.Context, opts Options) (*Sandbox, error) {
 	switch {
 	case os.Getenv(childEnv) != "":
 		return nil, errNoMain

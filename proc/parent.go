@@ -21,11 +21,15 @@ import (
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
-// child is the parent's handle on one child process. It implements
-// sandbox.Sandbox. Callers hand request frames to the writer goroutine in
-// the order they make them, and the reader goroutine matches the child's
-// replies to the waiting requests by id.
-type child struct {
+// Sandbox is a sandbox served by a child process. It implements
+// sandbox.Sandbox. Done and Exit tell the program when, and why, the child
+// process ended, so it can start another. Nothing restarts a child by
+// itself.
+//
+// Callers hand request frames to the writer goroutine in the order they make
+// them, and the reader goroutine matches the child's replies to the waiting
+// requests by id.
+type Sandbox struct {
 	opts  Options
 	cmd   *exec.Cmd
 	tap   *stderrTap
@@ -47,6 +51,7 @@ type child struct {
 	dead      chan struct{} // closed once the process is reaped and every request has its answer
 
 	poison atomic.Pointer[poisoned] // set once: a poisoned reply, or the child's death
+	exit   atomic.Pointer[Exit]     // set once, by finish, before dead is closed
 
 	mu         sync.Mutex
 	nextID     uint64
@@ -71,11 +76,11 @@ type answer struct {
 	err    error
 }
 
-var _ sandbox.Sandbox = (*child)(nil)
+var _ sandbox.Sandbox = (*Sandbox)(nil)
 
 // start starts the child, with argv0 as its os.Args[0], and waits for its
 // ready frame.
-func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, error) {
+func start(ctx context.Context, opts Options, argv0 string) (*Sandbox, error) {
 	var g *group
 	if opts.Cgroup != nil {
 		var err error
@@ -94,7 +99,7 @@ func start(ctx context.Context, opts Options, argv0 string) (sandbox.Sandbox, er
 
 // startIn starts the child, inside g if it is not nil. Once the process has
 // started, the reader goroutine owns g and removes it.
-func startIn(ctx context.Context, opts Options, argv0 string, g *group) (_ sandbox.Sandbox, started bool, _ error) {
+func startIn(ctx context.Context, opts Options, argv0 string, g *group) (_ *Sandbox, started bool, _ error) {
 	init, err := marshalFrame(toChild{
 		Op:       opInit,
 		Name:     opts.Name,
@@ -114,7 +119,7 @@ func startIn(ctx context.Context, opts Options, argv0 string, g *group) (_ sandb
 		reqW.Close()
 		return nil, false, err
 	}
-	c := &child{
+	c := &Sandbox{
 		opts:     opts,
 		group:    g,
 		tap:      newStderrTap(opts.Stderr),
@@ -206,7 +211,7 @@ func startIn(ctx context.Context, opts Options, argv0 string, g *group) (_ sandb
 const defaultStartTimeout = 3 * time.Second
 
 // started finishes start once the ready frame has come.
-func (c *child) started(f fromChild) (sandbox.Sandbox, error) {
+func (c *Sandbox) started(f fromChild) (*Sandbox, error) {
 	if f.Err == nil {
 		return c, nil
 	}
@@ -225,14 +230,14 @@ func minLevel(log *slog.Logger) slog.Level {
 	return slog.LevelError + 4
 }
 
-func (c *child) Load(ctx context.Context, entry string) error {
+func (c *Sandbox) Load(ctx context.Context, entry string) error {
 	_, err := c.do(ctx, toChild{Op: opLoad, Entry: entry})
 	return err
 }
 
 // Call sends each argument's JSON text verbatim, so an argument that is not
 // JSON fails in the child's JSON.parse as it does in-process.
-func (c *child) Call(ctx context.Context, fn string, args ...json.RawMessage) (json.RawMessage, error) {
+func (c *Sandbox) Call(ctx context.Context, fn string, args ...json.RawMessage) (json.RawMessage, error) {
 	sizes := make([]int, len(args))
 	payload := make([][]byte, len(args))
 	for i, a := range args {
@@ -241,15 +246,15 @@ func (c *child) Call(ctx context.Context, fn string, args ...json.RawMessage) (j
 	return c.do(ctx, toChild{Op: opCall, Fn: fn, Args: sizes}, payload...)
 }
 
-func (c *child) Run(ctx context.Context) error {
+func (c *Sandbox) Run(ctx context.Context) error {
 	_, err := c.do(ctx, toChild{Op: opRun})
 	return err
 }
 
-func (c *child) Poisoned() bool { return c.poison.Load() != nil }
+func (c *Sandbox) Poisoned() bool { return c.poison.Load() != nil }
 
 // state returns the error for a request made now, or nil.
-func (c *child) state() error {
+func (c *Sandbox) state() error {
 	c.mu.Lock()
 	closed := c.closed
 	c.mu.Unlock()
@@ -267,7 +272,7 @@ func (c *child) state() error {
 // in-process. Once it is sent, the context's end is sent after it, and a
 // Load or Call that is not answered Grace later is killed. The writer is
 // done with the payload by the time do returns.
-func (c *child) do(ctx context.Context, f toChild, payload ...[]byte) (json.RawMessage, error) {
+func (c *Sandbox) do(ctx context.Context, f toChild, payload ...[]byte) (json.RawMessage, error) {
 	if err := c.state(); err != nil {
 		return nil, err
 	}
@@ -313,7 +318,7 @@ func (c *child) do(ctx context.Context, f toChild, payload ...[]byte) (json.RawM
 }
 
 // forget removes a request that was never sent.
-func (c *child) forget(id uint64) {
+func (c *Sandbox) forget(id uint64) {
 	c.mu.Lock()
 	delete(c.pending, id)
 	c.mu.Unlock()
@@ -321,7 +326,7 @@ func (c *child) forget(id uint64) {
 
 // cancel tells the child that request id's context has ended. For a Load or
 // Call it also arms a kill, Grace from now, in case the child cannot stop.
-func (c *child) cancel(id uint64, op string, ctx context.Context) {
+func (c *Sandbox) cancel(id uint64, op string, ctx context.Context) {
 	cause := context.Cause(ctx)
 	if errors.Is(cause, context.DeadlineExceeded) {
 		cause = sandbox.ErrDeadline
@@ -337,7 +342,7 @@ func (c *child) cancel(id uint64, op string, ctx context.Context) {
 }
 
 // armKill kills the child after d unless request id has been answered.
-func (c *child) armKill(id uint64, d time.Duration, reason error) {
+func (c *Sandbox) armKill(id uint64, d time.Duration, reason error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if w := c.pending[id]; w != nil {
@@ -348,7 +353,7 @@ func (c *child) armKill(id uint64, d time.Duration, reason error) {
 // kill SIGKILLs the child, unless id is not zero and that request has been
 // answered. The first reason becomes the cause of the poisoned error. The
 // reader answers the pending requests once the process is reaped.
-func (c *child) kill(id uint64, reason error) {
+func (c *Sandbox) kill(id uint64, reason error) {
 	c.mu.Lock()
 	if id != 0 && c.pending[id] == nil {
 		c.mu.Unlock()
@@ -365,7 +370,7 @@ func (c *child) kill(id uint64, reason error) {
 // and exit, kills the child if it has not exited Grace later, and waits for
 // the process and the goroutines. Requests in flight return ErrClosed. It is
 // idempotent.
-func (c *child) Close() error {
+func (c *Sandbox) Close() error {
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
 		c.closed = true
@@ -381,7 +386,7 @@ func (c *child) Close() error {
 // closeRequests ends the writer and closes the request pipe, which makes the
 // child exit. Closing the pipe also ends a write that is blocked because a
 // process the child started holds the pipe and never reads it.
-func (c *child) closeRequests() {
+func (c *Sandbox) closeRequests() {
 	c.stopOnce.Do(func() {
 		close(c.stop)
 		c.requests.Close()
@@ -390,7 +395,7 @@ func (c *child) closeRequests() {
 
 // write is the writer goroutine. A write error means the child is gone,
 // which the reader finds out.
-func (c *child) write() {
+func (c *Sandbox) write() {
 	for {
 		select {
 		case f := <-c.send:
@@ -404,7 +409,7 @@ func (c *child) write() {
 // read is the reader goroutine. It serves the child's frames until the
 // reply pipe ends, kills a child that breaks the protocol, waits for the
 // process to be reaped, and answers whatever is still pending.
-func (c *child) read(r *os.File) {
+func (c *Sandbox) read(r *os.File) {
 	defer close(c.dead)
 	if err := c.serveReplies(r); err != nil {
 		c.kill(0, &protocolError{err: err})
@@ -425,7 +430,7 @@ func (c *child) read(r *os.File) {
 // the child exits, the reader has Grace to read what it wrote, as
 // exec.Cmd.WaitDelay gives stdout and stderr, and then the reply pipe is
 // closed under it.
-func (c *child) wait(r *os.File) {
+func (c *Sandbox) wait(r *os.File) {
 	c.cmd.Wait()
 	close(c.exited)
 	t := time.NewTimer(c.opts.Grace)
@@ -439,7 +444,7 @@ func (c *child) wait(r *os.File) {
 
 // serveReplies reads frames until end of file, which it returns as nil, or a
 // protocol error.
-func (c *child) serveReplies(r io.Reader) error {
+func (c *Sandbox) serveReplies(r io.Reader) error {
 	for {
 		var f fromChild
 		payload, err := readFrame(r, &f)
@@ -472,7 +477,7 @@ func (c *child) serveReplies(r io.Reader) error {
 // answer hands a done frame and its result to its request. A closed error
 // means the parent closed the request pipe and the child is shutting down.
 // finish answers that request once the child has exited.
-func (c *child) answer(f fromChild, result json.RawMessage) error {
+func (c *Sandbox) answer(f fromChild, result json.RawMessage) error {
 	if f.Err != nil && f.Err.Kind == kindClosed {
 		return nil
 	}
@@ -525,7 +530,7 @@ func callerCause(ctx context.Context) error {
 // setPoison keeps the first poisoned error and closes the request pipe, so
 // the child exits and a poisoned sandbox that is never closed holds no
 // process. It returns the kept error.
-func (c *child) setPoison(p *poisoned) error {
+func (c *Sandbox) setPoison(p *poisoned) error {
 	if c.poison.CompareAndSwap(nil, p) {
 		c.closeRequests()
 	}
@@ -535,23 +540,23 @@ func (c *child) setPoison(p *poisoned) error {
 // finish runs once the child is reaped. A child that is gone without Close
 // poisons the sandbox, and every pending request gets that error, or
 // ErrClosed.
-func (c *child) finish() {
+func (c *Sandbox) finish() {
 	c.mu.Lock()
+	ex := &exited{
+		reason: c.killReason,
+		state:  c.cmd.ProcessState.String(),
+		fatal:  c.tap.fatalLine(),
+		limit:  c.limitText(),
+	}
+	ex.why = c.why(ex.fatal)
 	if c.poison.Load() == nil && !c.closed {
-		fatal := c.tap.fatalLine()
-		c.poison.Store(&poisoned{cause: &exited{
-			reason: c.killReason,
-			state:  c.cmd.ProcessState.String(),
-			fatal:  fatal,
-			limit:  c.limitText(),
-			memory: c.killReason == nil && c.end.oomKill,
-			pids:   c.killReason == nil && !c.end.oomKill && c.end.pidsMax && fatal != "",
-		}})
+		c.poison.Store(&poisoned{cause: ex})
 	}
 	var final error = sandbox.ErrClosed
 	if p := c.poison.Load(); p != nil {
 		final = p
 	}
+	c.exit.Store(&Exit{Reason: ex.why, Err: final, State: ex.state, Fatal: ex.fatal})
 	pending := c.pending
 	c.pending = nil
 	c.mu.Unlock()
@@ -562,10 +567,37 @@ func (c *child) finish() {
 	}
 }
 
+// why classifies the child's end, from what the parent did and what the
+// child's cgroup and fd 2 report.
+func (c *Sandbox) why(fatal string) Reason {
+	switch {
+	case c.killReason != nil:
+		return Killed
+	case c.end.oomKill:
+		return OutOfMemory
+	case c.end.pidsMax && fatal != "":
+		return PidsLimit
+	case c.closed:
+		return Closed
+	case c.poison.Load() != nil:
+		return Poisoned
+	case fatal != "":
+		return Crashed
+	}
+	return Exited
+}
+
+// Done is closed once the child process has ended and been reaped, its
+// cgroup is removed, and every request has its answer. Close closes it too.
+func (c *Sandbox) Done() <-chan struct{} { return c.dead }
+
+// Exit reports how the child process ended, or nil until Done is closed.
+func (c *Sandbox) Exit() *Exit { return c.exit.Load() }
+
 // releaseGroup runs on the reader goroutine once the child is reaped. It
 // reads why the cgroup says the child died, then removes the cgroup, so
 // none outlives Close.
-func (c *child) releaseGroup() {
+func (c *Sandbox) releaseGroup() {
 	if c.group == nil {
 		return
 	}
@@ -576,7 +608,7 @@ func (c *child) releaseGroup() {
 }
 
 // limitText names the limit a memory or pids death hit.
-func (c *child) limitText() string {
+func (c *Sandbox) limitText() string {
 	switch cg := c.opts.Cgroup; {
 	case cg == nil:
 		return ""
@@ -617,7 +649,7 @@ func stopTimers(w *waiting) {
 
 // emit re-emits one of the child's slog.JSONHandler records on Options.Log,
 // with the child's time, level, message and attributes in their order.
-func (c *child) emit(raw []byte) {
+func (c *Sandbox) emit(raw []byte) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {

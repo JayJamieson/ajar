@@ -46,9 +46,20 @@ func init() {
 			return err
 		}
 		vm := h.VM()
-		return vm.Global().Set(context.Background(), "runtimeInfo", vm.FuncOf("runtimeInfo", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+		if err := vm.Global().Set(context.Background(), "runtimeInfo", vm.FuncOf("runtimeInfo", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
 			cg, err := os.ReadFile("/proc/self/cgroup")
 			return fmt.Sprintf("%d %s", runtime.GOMAXPROCS(0), strings.TrimSpace(string(cg))), err
+		})); err != nil {
+			return err
+		}
+		// threads(n) blocks n goroutines in a system call for a second, so
+		// the runtime must start a thread for each.
+		return vm.Global().Set(context.Background(), "threads", vm.FuncOf("threads", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
+			for range args[0].Int() {
+				go syscall.Nanosleep(&syscall.Timespec{Sec: 1}, nil)
+			}
+			time.Sleep(2 * time.Second)
+			return nil, nil
 		}))
 	})
 }
@@ -64,6 +75,7 @@ export function untouched(n) { return new Uint8Array(n).length; }
 export function written(n) { return new Uint8Array(n).fill(1).length; }
 export function helper(sec) { return spawn(sec); }
 export function exitNow(code) { exit(code); }
+export function manyThreads(n) { threads(n); }
 `
 
 func cgroupScripts(t testing.TB) string {
@@ -166,6 +178,10 @@ func TestHungryChildIsKilled(t *testing.T) {
 	if want := "sandbox: poisoned: proc: memory limit exceeded: the kernel killed the child process (memory.max 256 MiB)"; err.Error() != want {
 		t.Errorf("err = %q, want %q", err, want)
 	}
+	<-hungry.(*proc.Sandbox).Done()
+	if ex := hungry.(*proc.Sandbox).Exit(); ex.Reason != proc.OutOfMemory || ex.State != "signal: killed" || ex.Err != err {
+		t.Errorf("Exit = %+v, want OutOfMemory by SIGKILL with the call's error", *ex)
+	}
 	time.Sleep(100 * time.Millisecond)
 	close(stop)
 	wg.Wait()
@@ -208,6 +224,19 @@ func TestPidsLimitIsNotMemory(t *testing.T) {
 		if !errors.Is(err, proc.ErrPidsLimit) || !errors.Is(err, proc.ErrExited) || errors.Is(err, proc.ErrMemoryLimit) {
 			t.Errorf("pids.max %d: err = %v, want ErrPidsLimit", pids, err)
 		}
+	}
+}
+
+// A child that runs out of threads under pids.max while it serves ends with
+// Reason PidsLimit.
+func TestPidsLimitWhileServing(t *testing.T) {
+	noCgroupLeaks(t)
+	sb := cgroupChild(t, cgroupScripts(t), proc.Cgroup{Pids: 24}, proc.Options{})
+	_, err := sb.Call(sbtest.Context(t), "manyThreads", sbtest.Args(t, 64)...)
+	t.Logf("%v", err)
+	<-sb.(*proc.Sandbox).Done()
+	if ex := sb.(*proc.Sandbox).Exit(); ex.Reason != proc.PidsLimit || !errors.Is(err, proc.ErrPidsLimit) {
+		t.Errorf("Exit = %+v, err = %v; want PidsLimit", *ex, err)
 	}
 }
 
