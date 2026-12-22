@@ -75,11 +75,12 @@ type Host interface {
 	// JavaScript can change, such as a lock the sandbox holds itself. While
 	// no JavaScript runs, the owner goroutine calls blocked to ask whether
 	// work is stuck until JavaScript acts. blocked must be quick, and must
-	// report false once work has finished or is about to. When no timer is
-	// pending and every pending Go operation is GoWait work whose blocked
-	// reports true, a waiting Call or Load returns ErrStalled and Run
-	// returns, instead of waiting for a deadline. A journal records the
-	// answer, and Replay never calls blocked.
+	// report false once work has finished or is about to. Once ctx has ended,
+	// the sandbox counts work as about to return and stops calling blocked.
+	// When no timer is pending and every pending Go operation is GoWait work
+	// whose blocked reports true, a waiting Call or Load returns ErrStalled
+	// and Run returns, instead of waiting for a deadline. A journal records
+	// the answer, and Replay never calls blocked.
 	GoWait(ctx context.Context, work func(ctx context.Context) (any, error), blocked func() bool) ekuma.Value
 	// Cleanup registers f to run once, on the owner goroutine, when the
 	// sandbox is closed or poisoned: after Go work's contexts have ended and

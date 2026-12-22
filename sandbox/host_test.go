@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -570,5 +571,47 @@ func endRunAsAGoResultArrives(t *testing.T, ready bool) {
 	}
 	if got := outcomesOf(outcomes)[2:]; !equalOutcomes(got, recorded) {
 		t.Fatalf("replayed outcomes\n%q\nrecorded\n%q\njournal:\n%s", got, recorded, journal)
+	}
+}
+
+// A GoWait whose caller's context has ended is about to return, so it is not
+// a stall, even while its probe still reports it blocked.
+func TestHostGoWaitWithAnEndedCallerIsNotAStall(t *testing.T) {
+	leakcheck.Check(t)
+	caller, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	release := make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo)
+	// The work goes on waiting for release after its context ends, as work
+	// that has yet to see the end does. Its probe always reports blocked.
+	park := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "park", vm.FuncOf("park", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			return h.GoWait(caller, func(ctx context.Context) (any, error) {
+				<-ctx.Done()
+				<-release
+				return context.Cause(ctx).Error(), nil
+			}, func() bool { return true }), nil
+		}))
+	})
+	dir := writeDir(t, map[string]string{"main.js": `
+		let p;
+		export async function wait() { p = park(); return await p; }
+		export async function again() { return await p; }
+	`})
+	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{park}})
+	mustLoad(t, sb, "main.js")
+
+	if _, err := sb.Call(testContext(t), "wait"); !errors.Is(err, sandbox.ErrStalled) {
+		t.Fatalf("wait() while the caller's context is live: err = %v, want ErrStalled", err)
+	}
+	cancel(errors.New("the caller gave up"))
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		letGo()
+	}()
+	if got := call(t, sb, "again"); got != `"the caller gave up"` {
+		t.Fatalf("again() = %s; want the work's result once it returned", got)
 	}
 }

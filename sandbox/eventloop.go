@@ -151,7 +151,9 @@ func (s *sandbox) goAsync(ctx context.Context, work func(ctx context.Context) (a
 	s.lastOp++
 	c := completion{op: s.lastOp, res: res}
 	if blocked != nil {
-		s.waits[c.op] = blocked
+		// Work whose ctx has ended is about to return, though its goroutine
+		// may not have seen it yet and blocked may still report it waiting.
+		s.waits[c.op] = func() bool { return ctx.Err() == nil && blocked() }
 	}
 	if s.rep != nil {
 		// A replay never runs Go work. The journal says when the operation
