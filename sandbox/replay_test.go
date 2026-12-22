@@ -495,6 +495,43 @@ func TestReplayCatchesAnEditedResultAtTheHostCall(t *testing.T) {
 	}
 }
 
+// TestReplayOfGoWorkEndedByItsCaller records a host call that its Call does
+// not await. The Call's context ends when it returns, which ends the host
+// function, and a later Call takes the result. The replay must match.
+func TestReplayOfGoWorkEndedByItsCaller(t *testing.T) {
+	leakcheck.Check(t)
+	ctx := testContext(t)
+	wait := host.NewModule("app:wait").Func("wait", host.Fn(func(ctx context.Context, _ struct{}) (string, error) {
+		<-ctx.Done()
+		return "ended: " + context.Cause(ctx).Error(), nil
+	}))
+	cfg := sandbox.Config{
+		Source: source.FS(fstest.MapFS{"main.js": {Data: []byte(`
+			import { wait } from "app:wait";
+			let p;
+			export function start() { p = wait(); }
+			export async function result() { return await p; }
+		`)}}),
+		Globals: []sandbox.Installer{wait},
+	}
+	var recorded string
+	journal := record(t, cfg, func(sb sandbox.Sandbox) {
+		mustLoad(t, sb, "main.js")
+		call(t, sb, "start")
+		recorded = call(t, sb, "result")
+	})
+	if recorded != `"ended: context canceled"` {
+		t.Fatalf("recorded result() = %s; want the host function ended by start()'s return", recorded)
+	}
+	outcomes, err := sandbox.Replay(ctx, cfg, bytes.NewReader(journal))
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if got := string(outcomes[len(outcomes)-1].Result); got != recorded {
+		t.Errorf("replayed result() = %s, recorded %s", got, recorded)
+	}
+}
+
 const errorsJS = `
 import { explode } from "app:panic";
 export function throws() { throw new TypeError("bad input"); }
