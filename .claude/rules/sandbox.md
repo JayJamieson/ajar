@@ -42,5 +42,5 @@ paths:
 
 ## Testing
 
-- After touching the loop, stall detection or the journal, run `go test -race -p 2 -cpu 1,2,4 -count=20 ./gostd ./sandbox`. It takes about 5 minutes. Past false stalls and races showed up only in repeated runs.
+- After touching the loop, stall detection or the journal, run `go test -race -p 2 -cpu 1,2,4 -count=20 -timeout 30m ./gostd ./sandbox`. It takes about 13 minutes, because `sandbox` alone took 743 s in December 2026, so the default 10-minute timeout kills it. Past false stalls and races showed up only in repeated runs.
 - Run stress tests in a clean worktree (`git worktree add --detach /tmp/x HEAD`) when anything else may be writing scratch tests into the packages.
