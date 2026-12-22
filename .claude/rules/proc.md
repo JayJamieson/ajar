@@ -43,4 +43,4 @@ paths:
 
 ## Testing
 
-Memory tests allocate fast. Run them inside a memory-capped scope, for example `systemd-run --user --scope -p MemoryMax=4G go test -race -p 2 ./proc`.
+Memory tests allocate fast, and the cgroup tests skip without `$AJAR_CGROUP_PARENT`. Run them with `scripts/cgroup-test.sh -race -p 2 ./proc`, which runs `go test` as a transient systemd service capped at 4 GiB, with `Delegate=yes` and `DelegateSubgroup=main`. It does not use a scope, because moving the scope's shell into `<scope>/main` failed with EINVAL for root on CI's Ubuntu 26.04 (systemd 259). It needs systemd 254 or later.

@@ -2,29 +2,38 @@
 # SPDX-License-Identifier: MIT
 #
 # Runs go test in a delegated cgroup v2, so the cgroup tests run instead of
-# skipping. It starts a transient systemd scope with Delegate=yes, capped at
-# 4 GiB, moves this shell into <scope>/main, and gives the tests
-# <scope>/sandboxes as AJAR_CGROUP_PARENT. As root it uses the system
-# manager, otherwise the user's.
+# skipping. It starts go test as a transient systemd service with
+# Delegate=yes and DelegateSubgroup=main, capped at 4 GiB, so systemd starts
+# it in <unit>/main and leaves <unit> free of processes. The tests get
+# <unit>/sandboxes as AJAR_CGROUP_PARENT. As root it uses the system manager,
+# otherwise the user's. It needs systemd 254 or later.
+#
+# A scope would need its shell moved into <scope>/main, which the kernel
+# refused with EINVAL for root on Ubuntu 26.04 with systemd 259.
 #
 #	scripts/cgroup-test.sh -race ./proc ./cli
 user=--user
 [ "$(id -u)" = 0 ] && user=
-exec systemd-run $user --scope --quiet -p Delegate=yes -p MemoryMax=4G -- sh -c '
-	scope=$(sed -n "s/^0:://p" /proc/self/cgroup)
-	dir=/sys/fs/cgroup$scope
-	# /bin/echo, unlike a shell'\''s own echo, names the error a write gets.
-	if ! mkdir "$dir/main" || ! /bin/echo $$ > "$dir/main/cgroup.procs"; then
-		echo "cannot move this shell into $dir/main; the cgroup as it stands:" >&2
-		systemctl --version | head -1 >&2
-		findmnt -no OPTIONS /sys/fs/cgroup >&2
-		cat /proc/self/cgroup >&2
-		for f in "$dir" "$dir/main"; do
-			for k in cgroup.type cgroup.procs cgroup.controllers cgroup.subtree_control; do
-				printf "%s/%s: %s\n" "$f" "$k" "$(tr "\n" " " < "$f/$k" 2>&1)" >&2
-			done
-		done
-		exit 1
-	fi
-	AJAR_CGROUP_PARENT=$scope/sandboxes exec go test "$@"
-' sh "$@"
+env=
+for v in PATH HOME GOCACHE GOMODCACHE GOPATH GOFLAGS GOTOOLCHAIN TMPDIR AJAR_REQUIRE_TSC AJAR_TSC; do
+	eval "set=\${$v+x}"
+	[ -n "$set" ] && env="$env --setenv=$v"
+done
+# systemd-run --wait leaves the service running when it is interrupted, so
+# stop the unit on the way out.
+unit=ajar-cgroup-test-$$
+stopped=
+trap 'stopped=1; systemctl $user stop "$unit" 2>/dev/null' INT TERM HUP
+# shellcheck disable=SC2086 # $user and $env are lists of flags
+systemd-run $user --unit="$unit" --wait --pipe --collect --quiet --same-dir --expand-environment=no \
+	-p Delegate=yes -p DelegateSubgroup=main -p MemoryMax=4G $env -- sh -c '
+	unit=$(sed -n "s/^0:://p" /proc/self/cgroup)
+	AJAR_CGROUP_PARENT=${unit%/main}/sandboxes exec go test "$@"
+' sh "$@" &
+pid=$!
+wait $pid
+status=$?
+# A trapped signal ends the first wait early. Wait again for systemd-run.
+kill -0 $pid 2>/dev/null && { wait $pid; status=$?; }
+[ -n "$stopped" ] && status=130
+exit $status
