@@ -99,6 +99,10 @@ func (r *ttyReader) raw() error {
 func (r *ttyReader) restore() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.restoreLocked()
+}
+
+func (r *ttyReader) restoreLocked() {
 	if r.saved != nil {
 		term.Restore(r.fd, r.saved)
 		r.saved = nil
@@ -108,10 +112,10 @@ func (r *ttyReader) restore() {
 // close restores the terminal, even while a read is still blocked, and keeps
 // any later read from making it raw again.
 func (r *ttyReader) close() {
-	r.restore()
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restoreLocked()
 	r.done = true
-	r.mu.Unlock()
 }
 
 // Write writes REPL and console output through the Terminal, which moves the
