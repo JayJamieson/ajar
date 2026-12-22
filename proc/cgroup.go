@@ -14,9 +14,11 @@ import (
 // proc starts the child inside the cgroup through clone3's
 // CLONE_INTO_CGROUP, so the limits hold from the child's first instruction.
 // Once the child is reaped, proc reads the cgroup's event counters to tell
-// why it died, kills whatever the child left in the cgroup, and removes the
-// cgroup, all before Close returns. It also removes empty cgroups that a
-// program which has since died left under Parent.
+// why it died, kills whatever the child left in the cgroup, waits for each
+// of those processes to exit, and removes the cgroup, all before Close
+// returns. After Close, nothing the child started is running, though a
+// zombie may remain until its new parent reaps it. proc also removes empty
+// cgroups that a program which has since died left under Parent.
 //
 // Parent must be on the cgroup v2 hierarchy, writable by this program and
 // empty of processes, because cgroup v2 gives a cgroup's children

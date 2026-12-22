@@ -5,6 +5,7 @@
 package proc_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,6 +53,26 @@ func init() {
 		})); err != nil {
 			return err
 		}
+		// hog(mib) starts a copy of the test binary that writes mib MiB and
+		// sleeps, and returns its pid once the memory is written.
+		if err := vm.Global().Set(context.Background(), "hog", vm.FuncOf("hog", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
+			cmd := exec.Command(os.Args[0])
+			cmd.Env = append(os.Environ(), roleEnv+"=hog", "HOG_MIB="+strconv.Itoa(args[0].Int()))
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				return nil, err
+			}
+			if err := cmd.Start(); err != nil {
+				return nil, err
+			}
+			if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+				return nil, err
+			}
+			go cmd.Wait()
+			return cmd.Process.Pid, nil
+		})); err != nil {
+			return err
+		}
 		// threads(n) blocks n goroutines in a system call for a second, so
 		// the runtime must start a thread for each.
 		return vm.Global().Set(context.Background(), "threads", vm.FuncOf("threads", func(_ context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
@@ -74,6 +95,7 @@ export function hungry() { const a = []; for (;;) a.push(new Array(1e6).fill(1))
 export function untouched(n) { return new Uint8Array(n).length; }
 export function written(n) { return new Uint8Array(n).fill(1).length; }
 export function helper(sec) { return spawn(sec); }
+export function bigHelper(mib) { return hog(mib); }
 export function exitNow(code) { exit(code); }
 export function manyThreads(n) { threads(n); }
 `
@@ -250,6 +272,33 @@ func TestCgroupKillsWhatTheChildStarted(t *testing.T) {
 	if !gone(pid) {
 		t.Errorf("helper %d outlived Close", pid)
 	}
+}
+
+// Close returns only once a process the child started has exited, not just
+// left cgroup.procs. A process leaves cgroup.procs when its last thread
+// starts to exit, before it frees its memory, so a helper with a large
+// address space shows the gap.
+func TestCgroupCloseWaitsForExit(t *testing.T) {
+	noCgroupLeaks(t)
+	sb := cgroupChild(t, cgroupScripts(t), proc.Cgroup{Pids: 64}, proc.Options{})
+	pid, _ := strconv.Atoi(sbtest.Call(t, sb, "bigHelper", 1024))
+	sb.Close()
+	if !gone(pid) {
+		t.Errorf("helper %d, with 1 GiB written, outlived Close", pid)
+	}
+}
+
+// hog writes $HOG_MIB MiB, says so on stdout, and sleeps.
+func hog() int {
+	mib, _ := strconv.Atoi(os.Getenv("HOG_MIB"))
+	b := make([]byte, mib<<20)
+	for i := 0; i < len(b); i += 4096 {
+		b[i] = 1
+	}
+	fmt.Println("ready")
+	time.Sleep(time.Hour)
+	runtime.KeepAlive(b)
+	return 0
 }
 
 // Close racing the child's own exit leaves nothing behind.

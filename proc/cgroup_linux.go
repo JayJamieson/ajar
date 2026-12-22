@@ -8,9 +8,11 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -26,7 +28,7 @@ const cgroupRoot = "/sys/fs/cgroup"
 // group is one child's cgroup.
 type group struct {
 	m    *cgroup2.Manager
-	path string // under cgroupRoot
+	path string // the directory, cgroupRoot included
 	cg   *Cgroup
 }
 
@@ -115,24 +117,69 @@ func eventCount(file, key string) uint64 {
 	return 0
 }
 
-// remove kills whatever is left in the cgroup, waits up to wait for it to
-// empty, and removes it.
+// remove kills whatever is left in the cgroup, waits up to wait for every
+// process in it to exit, and removes it.
+//
+// A process leaves cgroup.procs when its last thread starts to exit, before
+// it frees its memory and files and long before it becomes a zombie. So
+// remove also waits for each process it saw to become a zombie or be
+// reaped. Without that, Close could return while a process the child
+// started still held memory (TestCgroupCloseWaitsForExit).
 func (g *group) remove(wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	seen := map[uint64]bool{}
+	procs := func() []uint64 {
+		ps, _ := g.m.Procs(true)
+		for _, p := range ps {
+			seen[p] = true
+		}
+		return ps
+	}
+	procs() // before the kill, so a process that dies at once is still waited for
 	if err := g.m.Kill(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// cgroup.kill only sends SIGKILL, and Delete refuses a cgroup that still
-	// lists a process.
-	for deadline := time.Now().Add(wait); ; time.Sleep(time.Millisecond) {
-		procs, err := g.m.Procs(true)
-		if err != nil || len(procs) == 0 {
+	// cgroup.kill only sends SIGKILL.
+	for ; ; time.Sleep(time.Millisecond) {
+		left := procs()
+		for p := range seen {
+			if g.exited(p) {
+				delete(seen, p)
+			}
+		}
+		if len(left) == 0 && len(seen) == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("proc: cgroup %s still holds processes %v %v after cgroup.kill", g.path, procs, wait)
+			return fmt.Errorf("proc: cgroup %s still holds processes %v %v after cgroup.kill", g.path, slices.Sorted(maps.Keys(seen)), wait)
 		}
 	}
 	return g.m.Delete()
+}
+
+// exited reports that pid is a zombie or gone. A pid that is alive but no
+// longer in this cgroup was reused by another process after the one remove
+// saw was reaped.
+func (g *group) exited(pid uint64) bool {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true
+	}
+	_, rest, _ := strings.Cut(string(stat), ") ")
+	if rest == "" || rest[0] == 'Z' || rest[0] == 'X' {
+		return true
+	}
+	cg, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		return true
+	}
+	own := strings.TrimPrefix(g.path, cgroupRoot)
+	for line := range strings.Lines(string(cg)) {
+		if p, ok := strings.CutPrefix(strings.TrimSpace(line), "0::"); ok && (p == own || strings.HasPrefix(p, own+"/")) {
+			return false
+		}
+	}
+	return true
 }
 
 // sweep removes the empty cgroups under parent that programs which have
