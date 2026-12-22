@@ -165,8 +165,9 @@ func TestHostGoContext(t *testing.T) {
 		started, ended := make(chan struct{}, 1), make(chan error, 1)
 		sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{waitWith(context.Background(), started, ended)}})
 		mustLoad(t, sb, "main.js")
+		ctx := testContext(t)
 		errc := make(chan error, 1)
-		go func() { _, err := sb.Call(testContext(t), "waitFor"); errc <- err }()
+		go func() { _, err := sb.Call(ctx, "waitFor"); errc <- err }()
 		<-started
 		sb.Close()
 		if err := endedWith(t, ended); !errors.Is(err, sandbox.ErrClosed) {
@@ -250,6 +251,25 @@ func TestHostGoPanicPoisons(t *testing.T) {
 	_, err := sb.Call(testContext(t), "go")
 	if !errors.Is(err, sandbox.ErrPoisoned) || !strings.Contains(err.Error(), "worker bug") {
 		t.Fatalf("err = %v, want ErrPoisoned mentioning the panic", err)
+	}
+}
+
+// A nil context passed to Host.Go is a bug in the host function. It poisons
+// the sandbox, as a panic in Go work does, instead of crashing the program.
+func TestHostGoWithANilContextPoisons(t *testing.T) {
+	leakcheck.Check(t)
+	noContext := sandbox.InstallerFunc(func(h sandbox.Host) error {
+		vm := h.VM()
+		return vm.Global().Set(context.Background(), "noContext", vm.FuncOf("noContext", func(context.Context, ekuma.Value, []ekuma.Value) (any, error) {
+			var none context.Context
+			return h.Go(none, func(context.Context) (any, error) { return "ran", nil }), nil
+		}))
+	})
+	dir := writeDir(t, map[string]string{"main.js": `export async function go() { try { return await noContext(); } catch { return "caught"; } }`})
+	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{noContext}})
+	mustLoad(t, sb, "main.js")
+	if _, err := sb.Call(testContext(t), "go"); !errors.Is(err, sandbox.ErrPoisoned) {
+		t.Fatalf("err = %v, want ErrPoisoned", err)
 	}
 }
 

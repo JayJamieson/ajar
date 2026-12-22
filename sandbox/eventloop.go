@@ -179,13 +179,13 @@ func (s *sandbox) goAsync(ctx context.Context, work func(ctx context.Context) (a
 // recovering a panic so that it poisons the sandbox instead of crashing the
 // program.
 func (s *sandbox) runWork(ctx context.Context, work func(context.Context) (any, error)) (v any, err error, panicked any) {
-	ctx, done := s.work.derive(ctx)
-	defer done()
 	defer func() {
 		if p := recover(); p != nil {
 			panicked = fmt.Sprintf("in Host.Go work: %v", p)
 		}
 	}()
+	ctx, done := s.work.derive(ctx)
+	defer done()
 	v, err = work(ctx)
 	return v, err, nil
 }
