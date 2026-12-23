@@ -55,7 +55,7 @@ func TestUnansweredCallIsKilledAtGrace(t *testing.T) {
 	mine := errors.New("the caller gave up")
 	for _, tc := range []struct {
 		name     string
-		deadline time.Duration // Limits.Deadline
+		deadline time.Duration // CallTimeout
 		ctx      func() (context.Context, context.CancelFunc)
 		want     error
 	}{
@@ -67,7 +67,7 @@ func TestUnansweredCallIsKilledAtGrace(t *testing.T) {
 			t := time.AfterFunc(100*time.Millisecond, func() { cancel(mine) })
 			return ctx, func() { t.Stop(); cancel(nil) }
 		}, mine},
-		{"Limits.Deadline", 100 * time.Millisecond, func() (context.Context, context.CancelFunc) {
+		{"CallTimeout", 100 * time.Millisecond, func() (context.Context, context.CancelFunc) {
 			return context.WithCancel(context.Background())
 		}, sandbox.ErrDeadline},
 	} {
@@ -82,7 +82,7 @@ func TestUnansweredCallIsKilledAtGrace(t *testing.T) {
 			_, err := sb.Call(ctx, "blockVM")
 			took := time.Since(start)
 			t.Logf("%v after %v", err, took)
-			if !errors.Is(err, tc.want) || !errors.Is(err, sandbox.ErrPoisoned) || !errors.Is(err, proc.ErrExited) || errors.Is(err, proc.ErrMemoryLimit) {
+			if !errors.Is(err, tc.want) || !errors.Is(err, sandbox.ErrPoisoned) || !errors.Is(err, proc.ErrExited) {
 				t.Fatalf("err = %v, want %v, ErrPoisoned and ErrExited", err, tc.want)
 			}
 			if !strings.Contains(err.Error(), "did not stop within 200ms and was killed") {
@@ -176,7 +176,7 @@ func TestChildThatExits(t *testing.T) {
 	t.Run("in the Builder", func(t *testing.T) {
 		leakcheck.Check(t)
 		_, err := proc.New(sbtest.Context(t), childOptions(t, params{Dir: dir, Exit: 3}, proc.Options{}))
-		if !errors.Is(err, proc.ErrExited) || errors.Is(err, proc.ErrMemoryLimit) || !strings.Contains(err.Error(), "exit status 3") || !strings.Contains(err.Error(), "while it was building its sandbox") {
+		if !errors.Is(err, proc.ErrExited) || !strings.Contains(err.Error(), "exit status 3") || !strings.Contains(err.Error(), "while it was building its sandbox") {
 			t.Fatalf("err = %v, want ErrExited with its status", err)
 		}
 	})
@@ -193,7 +193,7 @@ func TestChildThatExits(t *testing.T) {
 		sbtest.Load(t, sb, "main.js")
 		pid := pidOf(t, sb)
 		_, err := sb.Call(sbtest.Context(t), "exitNow", sbtest.Args(t, 3)...)
-		if !errors.Is(err, proc.ErrExited) || !errors.Is(err, sandbox.ErrPoisoned) || errors.Is(err, proc.ErrMemoryLimit) || err.Error() != "sandbox: poisoned: proc: child process exited (exit status 3)" {
+		if !errors.Is(err, proc.ErrExited) || !errors.Is(err, sandbox.ErrPoisoned) || err.Error() != "sandbox: poisoned: proc: child process exited (exit status 3)" {
 			t.Fatalf("err = %v, want ErrExited and ErrPoisoned", err)
 		}
 		if _, again := sb.Call(sbtest.Context(t), "count"); again == nil || again.Error() != err.Error() {
@@ -352,7 +352,6 @@ func TestFrameLimit(t *testing.T) {
 func TestOptionsRefused(t *testing.T) {
 	leakcheck.Check(t)
 	for _, opts := range []proc.Options{
-		{MemoryLimit: -1},
 		{Grace: -time.Second},
 		{Params: json.RawMessage("{not json")},
 	} {
@@ -484,29 +483,15 @@ func TestLongLogTextIsCut(t *testing.T) {
 	}
 }
 
-// A script that reaches os.Stderr cannot write the line that decides
-// whether its child died of memory: it can neither make another death look
-// like memory, nor hide a memory death behind an earlier fatal line.
-func TestScriptCannotForgeTheMemoryClassification(t *testing.T) {
-	dir := writeScripts(t)
-	for _, tc := range []struct {
-		fn     string
-		args   []any
-		memory bool
-	}{
-		{"forge", []any{"fatal error: runtime: out of memory", 3}, false},
-		{"bury", []any{"fatal error: concurrent map writes"}, true},
-	} {
-		t.Run(tc.fn, func(t *testing.T) {
-			leakcheck.Check(t)
-			sb := newChild(t, params{Dir: dir}, proc.Options{MemoryLimit: 256 << 20})
-			sbtest.Load(t, sb, "main.js")
-			_, err := sb.Call(sbtest.Context(t), tc.fn, sbtest.Args(t, tc.args...)...)
-			t.Logf("%v", err)
-			if !errors.Is(err, proc.ErrExited) || errors.Is(err, proc.ErrMemoryLimit) != tc.memory {
-				t.Errorf("err = %v; want ErrExited, and ErrMemoryLimit %v", err, tc.memory)
-			}
-		})
+// A script that reaches os.Stderr cannot write the fatal line the parent
+// reports for its child's death.
+func TestScriptCannotForgeTheFatalLine(t *testing.T) {
+	leakcheck.Check(t)
+	sb := newChild(t, params{Dir: writeScripts(t)}, proc.Options{})
+	sbtest.Load(t, sb, "main.js")
+	_, err := sb.Call(sbtest.Context(t), "forge", sbtest.Args(t, "fatal error: runtime: out of memory", 3)...)
+	if !errors.Is(err, proc.ErrExited) || strings.Contains(err.Error(), "out of memory") {
+		t.Errorf("err = %v; want ErrExited without the forged line", err)
 	}
 }
 
@@ -550,28 +535,6 @@ func TestPoisonedRecordNamesTheCause(t *testing.T) {
 				t.Errorf("the poisoned record's cause = %q, want %q\n%s", rec.Cause, tc.want, &buf)
 			}
 		})
-	}
-}
-
-// Params count against MemoryLimit: the child sets its limit before it
-// reads them. The Builder ignores the padding.
-func TestParamsCountAgainstTheMemoryLimit(t *testing.T) {
-	leakcheck.Check(t)
-	raw, err := json.Marshal(struct {
-		Dir     string
-		Padding string
-	}{writeScripts(t), strings.Repeat("x", 60<<20)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	sb, err := proc.New(sbtest.Context(t), proc.Options{Params: raw, MemoryLimit: 48 << 20})
-	if err == nil {
-		sb.Close()
-	}
-	t.Logf("after %v: %.200v", time.Since(start), err)
-	if !errors.Is(err, proc.ErrMemoryLimit) {
-		t.Errorf("New with 60 MiB of Params and a 48 MiB limit: err = %.200v, want ErrMemoryLimit", err)
 	}
 }
 

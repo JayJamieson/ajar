@@ -125,6 +125,10 @@ func TestConfigLimits(t *testing.T) {
 	if code, _, errOut := ajar(t, bad, nil, "run"); code != 1 || !strings.Contains(errOut, "deadline") {
 		t.Errorf("an unknown ajar.json field: exit %d, stderr %q", code, errOut)
 	}
+	removed := sbtest.WriteDir(t, map[string]string{"ajar.json": `{"limits": {"deadlineMs": 100, "hostCalls": 10}}`})
+	if code, _, errOut := ajar(t, removed, nil, "run"); code != 1 || !strings.Contains(errOut, "removed in ajar v0.3.0") {
+		t.Errorf("a removed ajar.json field: exit %d, stderr %q", code, errOut)
+	}
 }
 
 // A test that poisons its sandbox fails, and the file's later tests run in a

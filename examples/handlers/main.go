@@ -32,7 +32,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -66,9 +65,9 @@ func newPool(size int, deadline time.Duration) (*Pool, error) {
 		return nil, err
 	}
 	cfg := sandbox.Config{
-		Source:  source.FS(scripts),
-		Globals: []sandbox.Installer{platform.Core()},
-		Limits:  limits.Call{Deadline: deadline},
+		Source:      source.FS(scripts),
+		Globals:     []sandbox.Installer{platform.Core()},
+		CallTimeout: deadline,
 	}
 	return NewPool(cfg, "main.js", size), nil
 }

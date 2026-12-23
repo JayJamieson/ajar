@@ -29,4 +29,4 @@ paths:
 ## Intl
 
 - `platform/intl` is the only package that imports `ekuma/intl`. Importing it turns `Intl` on in every VM in the program, because Ekuma has no per-VM switch. `intl.Install(locale)` sets one sandbox's default locale.
-- `TestDefaultGraphExcludesIntl` fails if `sandbox`, `platform`, `clock`, `source` or `limits` depends on `ekuma/intl` or `purego`. Keep `Intl` out of `Core`.
+- `TestDefaultGraphExcludesIntl` fails if `sandbox`, `platform`, `clock` or `source` depends on `ekuma/intl` or `purego`. Keep `Intl` out of `Core`.

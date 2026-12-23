@@ -4,9 +4,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -70,15 +74,53 @@ func (s *started) wait(t *testing.T) int {
 	}
 }
 
-// An interrupt cancels a command other than ajar repl.
+// An interrupt cancels a command other than ajar repl, which exits 130 as
+// a shell reports SIGINT, and gives later interrupts their default action.
 func TestInterruptCancelsRun(t *testing.T) {
 	leakcheck.Check(t)
 	dir := sbtest.WriteDir(t, map[string]string{"main.js": `setInterval(() => {}, 5); console.log("started");`})
 	interrupts := make(chan os.Signal, 1)
-	cmd := start(t, dir, []Option{withInterrupts(interrupts)}, "run")
+	var released atomic.Int32
+	release := func(o *options) { o.release = func() { released.Add(1) } }
+	cmd := start(t, dir, []Option{withInterrupts(interrupts), release}, "run")
 	waitFor(t, &cmd.stdout, "started")
 	interrupts <- os.Interrupt
-	if code := cmd.wait(t); code != 1 || !strings.Contains(cmd.stderr.String(), "context canceled") {
-		t.Fatalf("exit %d, stderr %q; want 1 with the cancellation", code, cmd.stderr.String())
+	if code := cmd.wait(t); code != 130 || !strings.HasSuffix(cmd.stderr.String(), "ajar: interrupt\n") {
+		t.Fatalf("exit %d, stderr %q; want 130 and the signal", code, cmd.stderr.String())
+	}
+	if n := released.Load(); n != 1 {
+		t.Errorf("release called %d times, want once", n)
+	}
+}
+
+// In ajar repl every interrupt stops only the evaluation, and SIGTERM, which
+// Main sends through the context, ends the REPL with 143.
+func TestReplKeepsInterruptsAndEndsOnSIGTERM(t *testing.T) {
+	leakcheck.Check(t)
+	r, w := io.Pipe()
+	t.Cleanup(func() { w.Close() })
+	interrupts := make(chan os.Signal, 1)
+	release := func(o *options) { o.release = func() { t.Error("ajar repl gave interrupts their default action") } }
+	ctx, cancel := context.WithCancelCause(sbtest.Context(t))
+	defer cancel(nil)
+	s := &started{done: make(chan int, 1)}
+	go func() {
+		s.done <- Run(ctx, []string{"-C", t.TempDir(), "repl"}, &s.stdout, &s.stderr, withStdin(r), withInterrupts(interrupts), release)
+	}()
+	for i := range 2 {
+		io.WriteString(w, `console.log("spinning"); while (true) {}`+"\n")
+		waitFor(t, &s.stdout, strings.Repeat("spinning\n", i+1))
+		interrupts <- os.Interrupt
+		for deadline := time.Now().Add(10 * time.Second); strings.Count(s.stderr.String(), "ajar: interrupted. Started a new sandbox") < i+1; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("interrupt %d did not stop the evaluation; stderr %q", i+1, s.stderr.String())
+			}
+		}
+	}
+	io.WriteString(w, "1 + 1\n")
+	waitFor(t, &s.stdout, "2\n")
+	cancel(signalError{syscall.SIGTERM})
+	if code := s.wait(t); code != 143 || !strings.HasSuffix(s.stderr.String(), "ajar: terminated\n") {
+		t.Fatalf("exit %d, stderr %q; want 143 and the signal", code, s.stderr.String())
 	}
 }

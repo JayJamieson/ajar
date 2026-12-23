@@ -70,12 +70,12 @@ func backstop(dl time.Duration) time.Duration { return 2*dl + 250*time.Milliseco
 // pass to Host.Go is not, and each recorded result settles its promise where
 // it settled before. cfg gives the Source, Globals, Log and Cache, and
 // Globals must be the recorded installers in the same order. Clock, Rand,
-// Limits and Journal are ignored because the journal supplies them. An empty
+// CallTimeout and Journal are ignored because the journal supplies them. An empty
 // Name means the recorded name. The VM takes the recording's time zone and
 // default locale, so import time/tzdata where the system has no zone
 // database.
 //
-// A request recorded with a deadline, its context's or Limits.Deadline, gets
+// A request recorded with a deadline, its context's or CallTimeout, gets
 // twice that time plus 250ms of real time. Running longer without reaching
 // its recorded end is a Divergence. A request recorded without a deadline is
 // unbounded, so pass a ctx with a deadline to bound it.
@@ -116,7 +116,6 @@ func Replay(ctx context.Context, cfg Config, journal io.Reader) ([]Outcome, erro
 	if cfg.Name == "" {
 		cfg.Name = hdr.Name
 	}
-	cfg.Limits = *hdr.Limits
 	cfg.Clock, cfg.Rand, cfg.Journal = replayClock{p}, replayRand{p}, nil
 	s, err := newSandbox(cfg, p)
 	if err != nil {
@@ -212,8 +211,8 @@ func (p *replayer) check(e *event, n int) error {
 		if n != 1 {
 			return errors.New("a header after the first line")
 		}
-		if e.Limits == nil {
-			return errors.New("a header without limits")
+		if b := e.Budget; b != nil && (b.MaxHostCalls > 0 || b.MaxBridgeBytes > 0) {
+			return fmt.Errorf("recorded with MaxHostCalls %d and MaxBridgeBytes %d, budgets that ajar v0.3.0 removed, so a replay cannot repeat what they refused", b.MaxHostCalls, b.MaxBridgeBytes)
 		}
 	case kReq:
 		if e.N != p.lastReq+1 {

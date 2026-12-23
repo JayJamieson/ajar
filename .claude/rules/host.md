@@ -2,10 +2,9 @@
 paths:
   - "host/**"
   - "internal/bridge/**"
-  - "limits/**"
 ---
 
-# host, the JSON bridge and limits
+# host and the JSON bridge
 
 `internal/bridge` holds the Go encoding rules, the JavaScript encoder, the `ajar:host` module and the `.d.ts` generator, for both `host` and `gostd`. A rule changed here changes both.
 
@@ -24,13 +23,6 @@ paths:
 - The native passes the JavaScript call's context to `Host.Go`, and the Go function runs with the context `Host.Go` derives from it. That context ends when the `Call` or `Run` ends, so a host call that was not awaited is cancelled then, and its side effect can land after `Call` returns (`TestUnawaitedCallEndsWithItsCall`). It also ends when the function returns.
 - Each call reports a `Host.Effect` named `module.function` with the argument's JSON, so a replay that calls something different diverges.
 - `Module.Func` rejects reserved words as export names, so `delete` is not allowed.
-
-## Charging limits
-
-- The native charges one host call and the argument's bytes on the owner goroutine, before it starts the Go work. A refused charge is not counted.
-- The result's bytes are charged by `received`, on the owner goroutine as the result reaches JavaScript, to the request running then. Charging inside Go work made live runs depend on goroutine timing and let a replay skip the charge.
-- `Call`'s own arguments and result are charged to the same budget. `Run` has no budget.
-- An over-limit error is `*limits.Error`. It reaches JavaScript as `HostError` with code `ERR_LIMIT_HOST_CALLS` or `ERR_LIMIT_BRIDGE_BYTES`.
 
 ## TypeScript declarations
 

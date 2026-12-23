@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/JayJamieson/ajar/gostd"
-	"github.com/JayJamieson/ajar/limits"
 )
 
 // ConfigFile is the project file the CLI reads from its working directory.
@@ -33,9 +32,12 @@ type config struct {
 		Export string `json:"export"` // the function ajar run calls, main if empty
 	} `json:"run"`
 	Limits struct {
-		DeadlineMs  int `json:"deadlineMs"`
-		HostCalls   int `json:"hostCalls"`
-		BridgeBytes int `json:"bridgeBytes"`
+		DeadlineMs int `json:"deadlineMs"`
+
+		// ajar v0.3.0 removed these budgets. They are named here only so
+		// that a file still setting them gets an error that says so.
+		HostCalls   json.RawMessage `json:"hostCalls"`
+		BridgeBytes json.RawMessage `json:"bridgeBytes"`
 	} `json:"limits"`
 	Gostd struct {
 		MaxHandles  int   `json:"maxHandles"`
@@ -63,6 +65,9 @@ func loadConfig(dir string) (*config, error) {
 		if err := dec.Decode(c); err != nil {
 			return nil, fmt.Errorf("%s: %w", ConfigFile, err)
 		}
+	}
+	if c.Limits.HostCalls != nil || c.Limits.BridgeBytes != nil {
+		return nil, fmt.Errorf("%s: limits.hostCalls and limits.bridgeBytes were removed in ajar v0.3.0; delete them", ConfigFile)
 	}
 	if c.Source.Dir == "" {
 		c.Source.Dir = "."
@@ -93,12 +98,8 @@ func (c *config) sourceDir() string {
 // for test files.
 func (c *config) isS3() bool { return c.Source.S3 != nil }
 
-func (c *config) limits() limits.Call {
-	return limits.Call{
-		Deadline:       time.Duration(c.Limits.DeadlineMs) * time.Millisecond,
-		MaxHostCalls:   c.Limits.HostCalls,
-		MaxBridgeBytes: c.Limits.BridgeBytes,
-	}
+func (c *config) callTimeout() time.Duration {
+	return time.Duration(c.Limits.DeadlineMs) * time.Millisecond
 }
 
 func (c *config) gostdLimits() gostd.Limits {

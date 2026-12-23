@@ -36,7 +36,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -45,9 +44,9 @@ import (
 func main() {
 	ctx := context.Background()
 	sb, err := sandbox.New(sandbox.Config{
-		Source:  source.Dir("scripts"),
-		Globals: []sandbox.Installer{platform.Core()},
-		Limits:  limits.Call{Deadline: time.Second},
+		Source:      source.Dir("scripts"),
+		Globals:     []sandbox.Installer{platform.Core()},
+		CallTimeout: time.Second,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -114,7 +113,48 @@ $ ajar -C scripts call main.js greet '["world"]'
 
 `ajar run` calls the entry's `main` export, if it has one, with the arguments after `--` as an array of strings. `-export fn`, or `"run": {"export": "fn"}` in `ajar.json`, names another export. `main` runs like the rest of the program, until nothing is pending, and the per-call deadline does not stop it. A returned integer from 0 to 255 is the exit status.
 
-The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `ajar init` writes a project that passes `ajar test` straight away, and never overwrites a file. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. `ajar repl` has the same globals and modules as `ajar run`, awaits a promise before printing it, and lets you declare a `let` or `const` again. An `ajar.json` in the project directory sets the source, entry module and limits.
+The commands are `init`, `run`, `call`, `check`, `types`, `test`, `repl` and `version`. `ajar init` writes a project that passes `ajar test` straight away, and never overwrites a file. `ajar test` runs `*.test.js` files on a fake clock, so timers fire without real waiting. `ajar repl` has the same globals and modules as `ajar run`, awaits a promise before printing it, and lets you declare a `let` or `const` again. `ajar version`, or `ajar -version`, prints the version that Go recorded in the binary. An `ajar.json` in the project directory sets the source, entry module and limits. `ajar run -memory 256M` runs a long-lived script in a child process with a memory, CPU and pids limit, under `systemd-run --user --scope -p Delegate=yes` or a delegated cgroup named with `-cgroup-parent`. The entry function, its arguments and its exit status work the same there.
+
+### Embedding the CLI
+
+To put your own host modules in the `ajar` command, build your own binary around `cli.Main`, and make it the first call in `main`:
+
+```go
+func main() {
+	cli.Main(cli.WithModules(geo, storage))
+}
+```
+
+`ajar run`'s limit flags start the binary again as the script's child process, and only `cli.Main` serves it there. A program that calls `cli.Run` itself can use every command, but not the limit flags. In the child, `cli.Run` fails at once and says so.
+
+`ajar init -go` starts such a program, with an example host module, `app:text`, that a module and its test import:
+
+```sh
+$ ajar init -go
+created ajar.json
+...
+created main.go
+created text.go
+created go.mod
+...
+running go mod tidy
+$ go run . test
+  greet.test.js
+    greet says hello            ok
+    timers run on a fake clock  ok  (clock advanced 60s)
+  text.test.js
+    Go counts words and characters  ok
+3 passed
+$ go run . run -- you
+Hello, you!
+2 words, 11 characters
+exit 0 · idle · 8ms
+$ go run . version
+myapp (devel) go1.27.5 linux/amd64
+ajar v0.3.0
+```
+
+`-module path` names the Go module, which is otherwise the directory's name. A released ajar puts its own version in `go.mod`, and a development build leaves the version to `go mod tidy`, which picks the latest release. `go run` keeps the `go` command in the same cgroup, so for the limit flags build the program and start it directly: `go build -o app . && systemd-run --user --scope -p Delegate=yes -- ./app run -memory 256M -- you`.
 
 ## Features
 
@@ -123,8 +163,8 @@ The commands are `init`, `run`, `call`, `check`, `types`, `test` and `repl`. `aj
 - **Typed host modules.** `host.NewModule` turns Go functions into an importable module. Arguments and results cross as JSON, and `.d.ts` declarations are generated from the same Go types.
 - **Go primitives for scripts.** `gostd` gives scripts Go channels, slices, maps, mutexes, semaphores, `RWMutex`, `WaitGroup`, `Once` and contexts, and lets Go share its own with a sandbox. Everything a sandbox holds is released when it closes.
 - **Module sources.** A directory, any `fs.FS` such as `embed.FS`, or S3. Compiled modules are cached and shared across sandboxes.
-- **Limits.** A deadline, a host-call count and a byte budget per call, and allocation limits for `gostd`.
-- **Child processes.** `proc` runs a sandbox in a child process with a hard memory limit on Linux, behind the same `sandbox.Sandbox` interface.
+- **Limits.** A timeout per call, and allocation limits for `gostd`.
+- **Child processes.** `proc` runs a sandbox in a child process behind the same `sandbox.Sandbox` interface, optionally in a cgroup v2 with memory, CPU and pids limits on Linux, and reports how each child ended so you can restart it.
 - **Record and replay.** A sandbox can record a run to a journal, and `sandbox.Replay` repeats it and reports the first difference.
 - **Determinism.** Inject a fake clock and a seeded random source, and the same inputs give the same run.
 

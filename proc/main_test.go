@@ -24,7 +24,6 @@ import (
 	"github.com/JayJamieson/ajar/gostd"
 	"github.com/JayJamieson/ajar/host"
 	"github.com/JayJamieson/ajar/internal/sbtest"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/proc"
 	"github.com/JayJamieson/ajar/sandbox"
@@ -52,6 +51,11 @@ func TestMain(m *testing.M) {
 	case "replaced":
 		proc.Main(build)
 		os.Exit(replaced())
+	case "cgcrash":
+		proc.Main(build)
+		os.Exit(cgCrash())
+	case "hog":
+		os.Exit(hog())
 	}
 	// In a child this serves the sandbox and exits. Here it returns.
 	proc.Main(build)
@@ -66,7 +70,7 @@ func TestMain(m *testing.M) {
 // through config, in-process.
 type params struct {
 	Dir      string        // the source directory
-	Deadline time.Duration `json:",omitempty"` // Limits.Deadline
+	Deadline time.Duration `json:",omitempty"` // CallTimeout
 	Exit     int           `json:",omitempty"` // the Builder exits with this status
 	Fail     string        `json:",omitempty"` // the Builder fails with this text, wrapping fs.ErrNotExist
 	Corrupt  bool          `json:",omitempty"` // install corrupt(), which writes a bad frame header to the reply pipe
@@ -105,7 +109,7 @@ func (p params) config() sandbox.Config {
 	if p.Corrupt {
 		globals = append(globals, corrupter)
 	}
-	cfg := sandbox.Config{Source: source.Dir(p.Dir), Globals: globals, Limits: limits.Call{Deadline: p.Deadline}}
+	cfg := sandbox.Config{Source: source.Dir(p.Dir), Globals: globals, CallTimeout: p.Deadline}
 	if p.PanicLog {
 		cfg.Log = slog.New(panickyHandler{})
 	}
@@ -180,7 +184,6 @@ export function corruptPipe() { corrupt(); }
 export function big(n) { return "x".repeat(n); }
 export function say(msg) { console.warn(msg); return msg; }
 export function forge(line, code) { stderr(line); exit(code); }
-export function bury(line) { stderr(line); hungry(); }
 `
 
 // writeScripts writes the tests' modules into a new directory.

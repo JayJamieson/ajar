@@ -15,7 +15,6 @@ import (
 
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
@@ -101,7 +100,7 @@ func TestMessagesToOneObjectRunOneAtATime(t *testing.T) {
 
 func TestRunawayMethodPoisonsOnlyItsObject(t *testing.T) {
 	leakcheck.Check(t)
-	sys := start(t, Config{Limits: limits.Call{Deadline: 200 * time.Millisecond}})
+	sys := start(t, Config{CallTimeout: 200 * time.Millisecond})
 	send(t, sys, "a", "increment")
 	send(t, sys, "a", "increment")
 	send(t, sys, "b", "increment")
@@ -150,7 +149,7 @@ func TestAlarmFiresWhenItsTimePasses(t *testing.T) {
 func TestCloseStopsEverything(t *testing.T) {
 	leakcheck.Check(t)
 	clk := clock.NewFake(time.Unix(0, 0))
-	sys, err := newCounters(Config{Clock: clk, Limits: limits.Call{Deadline: time.Minute}, Log: quiet})
+	sys, err := newCounters(Config{Clock: clk, CallTimeout: time.Minute, Log: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}

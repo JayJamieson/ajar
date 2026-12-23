@@ -37,9 +37,6 @@ import (
 //	spawn(sec)       starts a helper process that sleeps sec seconds and returns
 //	                 its pid, as a host module that runs an image converter would
 //	cloexec(fd)      reports whether fd is close-on-exec in this process
-//	stderrBytes(kib) writes kib KiB of log lines to this process's stderr
-//	stderrLog(msg)   logs msg with slog.NewTextHandler(os.Stderr), as a Builder
-//	                 that sets Config.Log to log console output to stderr would
 func init() {
 	orig := natives
 	natives = sandbox.InstallerFunc(func(h sandbox.Host) error {
@@ -52,7 +49,6 @@ func init() {
 				return f(args)
 			}))
 		}
-		textLog := slog.New(slog.NewTextHandler(os.Stderr, nil))
 		for name, f := range map[string]func(args []ekuma.Value) (any, error){
 			"spawn": func(args []ekuma.Value) (any, error) {
 				cmd := exec.Command("sleep", strconv.Itoa(args[0].Int()))
@@ -68,17 +64,6 @@ func init() {
 					return nil, errno
 				}
 				return flags&syscall.FD_CLOEXEC != 0, nil
-			},
-			"stderrBytes": func(args []ekuma.Value) (any, error) {
-				line := strings.Repeat("x", 1023) + "\n"
-				for range args[0].Int() {
-					os.Stderr.WriteString(line)
-				}
-				return nil, nil
-			},
-			"stderrLog": func(args []ekuma.Value) (any, error) {
-				textLog.Info(args[0].String())
-				return nil, nil
 			},
 		} {
 			if err := set(name, f); err != nil {
@@ -96,12 +81,9 @@ let n = 0;
 export function count() { return ++n; }
 export function echo(...args) { return args; }
 export async function getPid() { return await pid(); }
-export function hungry() { const a = []; for (;;) a.push(new Array(1e6).fill(1)); }
 export function spawnHelper(sec) { return spawn(sec); }
 export function exitWith(code) { exit(code); }
 export function fdsCloseOnExec() { return [cloexec(3), cloexec(4)]; }
-export function chattyThenHungry(kib) { stderrBytes(kib); hungry(); }
-export function forgeThenExit(code) { stderrLog("ERROR: ThreadSanitizer failed to allocate 0x1000 bytes (errno: 12)"); exit(code); }
 export function throwBig(mib) { throw new RangeError("y".repeat(mib << 20)); }
 export function shout(mib) { console.log("x".repeat(mib << 20)); return mib; }
 `
@@ -204,71 +186,6 @@ func TestResultBytesMatchInProcess(t *testing.T) {
 	})
 }
 
-// A child that writes more than a MiB to stderr and then runs out of memory
-// still matches ErrMemoryLimit.
-func TestMemoryDeathAfterAMiBOfStderr(t *testing.T) {
-	leakcheck.Check(t)
-	sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Stderr: io.Discard})
-	sbtest.Load(t, sb, "edge.js")
-	_, err := sb.Call(sbtest.Context(t), "chattyThenHungry", sbtest.Args(t, 1100)...)
-	t.Logf("err = %v", err)
-	if !errors.Is(err, proc.ErrExited) {
-		t.Fatalf("err = %v, want ErrExited", err)
-	}
-	if !errors.Is(err, proc.ErrMemoryLimit) {
-		t.Errorf("a child that ran out of memory after writing 1.1 MiB to stderr does not match ErrMemoryLimit")
-	}
-}
-
-// A script that logs a ThreadSanitizer line through a stderr handler cannot
-// make a later exit match ErrMemoryLimit.
-func TestTSanLineCannotForgeTheMemoryClassification(t *testing.T) {
-	leakcheck.Check(t)
-	sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{MemoryLimit: 256 << 20, Stderr: io.Discard})
-	sbtest.Load(t, sb, "edge.js")
-	_, err := sb.Call(sbtest.Context(t), "forgeThenExit", sbtest.Args(t, 3)...)
-	t.Logf("err = %v", err)
-	if !errors.Is(err, proc.ErrExited) {
-		t.Fatalf("err = %v, want ErrExited", err)
-	}
-	if errors.Is(err, proc.ErrMemoryLimit) {
-		t.Errorf("a child that exited with status 3 matches ErrMemoryLimit because its script logged a ThreadSanitizer line")
-	}
-}
-
-// A cgo-linked child, such as any race build, can run out of memory as the
-// runtime starts a thread and die with "runtime/cgo: pthread_create failed"
-// and SIGABRT. That death still matches ErrMemoryLimit. Under -race, about
-// half the deaths at 64 MiB take that form.
-func TestMemoryDeathAsPthreadCreateFailure(t *testing.T) {
-	leakcheck.Check(t)
-	dir := edgeScripts(t)
-	missed := 0
-	const rounds = 8
-	for range rounds {
-		var stderr syncBuffer
-		sb := newChild(t, params{Dir: dir}, proc.Options{MemoryLimit: 64 << 20, Stderr: &stderr})
-		// Under -race, Load itself can run out of 64 MiB. That death
-		// counts too.
-		err := sb.Load(sbtest.Context(t), "edge.js")
-		if err == nil {
-			_, err = sb.Call(sbtest.Context(t), "hungry")
-		}
-		if !errors.Is(err, proc.ErrExited) {
-			t.Fatalf("err = %v, want ErrExited", err)
-		}
-		if !errors.Is(err, proc.ErrMemoryLimit) {
-			missed++
-			first, _, _ := strings.Cut(stderr.String(), "\n")
-			t.Logf("%v; stderr starts %q", err, first)
-		}
-		sb.Close()
-	}
-	if missed > 0 {
-		t.Errorf("%d of %d memory deaths at a 64 MiB limit did not match ErrMemoryLimit", missed, rounds)
-	}
-}
-
 // A 24 MiB exception reaches the caller as a *sandbox.ScriptError, in a
 // child as in-process.
 func TestBigExceptionKeepsItsType(t *testing.T) {
@@ -286,7 +203,7 @@ func TestBigExceptionKeepsItsType(t *testing.T) {
 	})
 }
 
-// Limits.Deadline starts when a call leaves the sandbox's queue, in a child
+// CallTimeout starts when a call leaves the sandbox's queue, in a child
 // as in-process, so a Call made while Run serves a slow timer callback
 // succeeds.
 func TestDeadlineStartsAfterRunServesAnEvent(t *testing.T) {
@@ -306,7 +223,7 @@ func TestDeadlineStartsAfterRunServesAnEvent(t *testing.T) {
 	})
 }
 
-// A Limits.Deadline of math.MaxInt64 works in a child as it does
+// A CallTimeout of math.MaxInt64 works in a child as it does
 // in-process.
 func TestHugeDeadlineWorks(t *testing.T) {
 	bothModes(t, proc.Options{}, func(t *testing.T, newSandbox func(params) sandbox.Sandbox) {
@@ -324,8 +241,7 @@ func TestHugeDeadlineWorks(t *testing.T) {
 func TestConsoleLineCostsTheParent(t *testing.T) {
 	leakcheck.Check(t)
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	// 512 MiB because a race build's shadow memory counts against the limit.
-	sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{MemoryLimit: 512 << 20, Log: log})
+	sb := newChild(t, params{Dir: edgeScripts(t)}, proc.Options{Log: log})
 	sbtest.Load(t, sb, "edge.js")
 	sbtest.Call(t, sb, "count")
 	const line = 16 << 20

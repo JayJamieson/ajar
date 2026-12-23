@@ -16,7 +16,6 @@ import (
 
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -181,9 +180,9 @@ func TestHostGoContext(t *testing.T) {
 	t.Run("poisoning ends first", func(t *testing.T) {
 		started, ended := make(chan struct{}, 1), make(chan error, 1)
 		sb := newSandbox(t, sandbox.Config{
-			Source:  source.Dir(dir),
-			Globals: []sandbox.Installer{waitWith(context.Background(), started, ended)},
-			Limits:  limits.Call{Deadline: 50 * time.Millisecond},
+			Source:      source.Dir(dir),
+			Globals:     []sandbox.Installer{waitWith(context.Background(), started, ended)},
+			CallTimeout: 50 * time.Millisecond,
 		})
 		mustLoad(t, sb, "main.js")
 		call(t, sb, "start")
@@ -332,9 +331,9 @@ func TestHostCleanup(t *testing.T) {
 		var got []string
 		var goEnded bool
 		sb := newSandbox(t, sandbox.Config{
-			Source:  source.Dir(dir),
-			Globals: []sandbox.Installer{cleanupRecorder(&got, &goEnded)},
-			Limits:  limits.Call{Deadline: 50 * time.Millisecond},
+			Source:      source.Dir(dir),
+			Globals:     []sandbox.Installer{cleanupRecorder(&got, &goEnded)},
+			CallTimeout: 50 * time.Millisecond,
 		})
 		mustLoad(t, sb, "main.js")
 		call(t, sb, "watch_")

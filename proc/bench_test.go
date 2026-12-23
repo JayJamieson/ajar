@@ -13,11 +13,11 @@ import (
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
-// BenchmarkStart measures New, Load and Close of a child with a memory limit.
+// BenchmarkStart measures New, Load and Close of a child.
 func BenchmarkStart(b *testing.B) {
 	p := params{Dir: writeScripts(b)}
 	ctx := context.Background()
-	opts := childOptions(b, p, proc.Options{MemoryLimit: 256 << 20})
+	opts := childOptions(b, p, proc.Options{})
 	for b.Loop() {
 		sb, err := proc.New(ctx, opts)
 		if err != nil {

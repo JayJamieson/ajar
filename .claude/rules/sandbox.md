@@ -35,6 +35,7 @@ paths:
 - Cleanups run, and are journaled, before the close line.
 - The header records the host's time zone and default locale. They are read once per `time.Local`, in a separate VM, because reading them in every recorded VM made a journaled `New` 9 times slower.
 - A v0.1.0 journal has an op line followed by an `end` at `op` where that version dropped a Go result. `complete` still observes `atOp` in a replay, so those journals replay as recorded. Keep it while journal version 1 is accepted.
+- A v0.2.0 header also carries `limits`. `Replay` ignores it unless it set `MaxHostCalls` or `MaxBridgeBytes`, and then refuses the journal, because a budget's refusals cannot be repeated without the budget.
 - A replay calls host functions and skips only the work they pass to `Host.Go`. A native that acts synchronously repeats its action in a replay.
 - A replayed request gets `2*dl + 250ms` of real time, where `dl` is the time it had left when recorded, before it is a `Divergence`.
 - `Host.Unreplayable` is checked after each top-level installer in `Config.Globals` returns, so an installer nested inside another is still caught.

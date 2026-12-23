@@ -28,10 +28,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 
 	"github.com/JayJamieson/ajar/internal/bridge"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/hajimehoshi/ekuma"
 )
@@ -153,7 +151,7 @@ func (m *Module) Install(h sandbox.Host) error {
 	if err != nil {
 		return err
 	}
-	helpers, err := fnShim.Eval(ctx, vm, hostError, encode, vm.FuncOf("received", received))
+	helpers, err := fnShim.Eval(ctx, vm, hostError, encode)
 	if err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
@@ -178,17 +176,10 @@ func (m *Module) Install(h sandbox.Host) error {
 }
 
 // goCall is the Go side of one exported function. It returns a promise of the
-// result envelope, which the JavaScript wrapper passes to received.
+// result envelope.
 func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
 	return func(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
 		arg := args[0].String()
-		budget := limits.FromContext(ctx)
-		if err := budget.HostCall(); err != nil {
-			return envelope(nil, err), nil
-		}
-		if err := budget.Bridge(len(arg)); err != nil {
-			return envelope(nil, err), nil
-		}
 		h.Effect(name, arg)
 		return h.Go(ctx, func(ctx context.Context) (any, error) {
 			out, err := b.call(ctx, []byte(arg))
@@ -196,22 +187,6 @@ func goCall(h sandbox.Host, name string, b *Binding) ekuma.Func {
 		}), nil
 	}
 }
-
-// received charges a result's bytes to the budget of the request running when
-// the result reaches JavaScript, and swaps in the limit's error if it is over.
-// It runs on the owner goroutine in settle order, which a journal records, so
-// a replay charges the same.
-func received(ctx context.Context, _ ekuma.Value, args []ekuma.Value) (any, error) {
-	if env := args[0].String(); strings.HasPrefix(env, resultPrefix) {
-		if err := limits.FromContext(ctx).Bridge(len(env) - len(resultPrefix) - len("}")); err != nil {
-			return envelope(nil, err), nil
-		}
-	}
-	return args[0], nil
-}
-
-// resultPrefix starts an envelope that carries a result.
-const resultPrefix = `{"v":`
 
 // genericHostMessage replaces the text of a Go error that has no Code.
 const genericHostMessage = "host function failed"
@@ -229,7 +204,7 @@ func envelope(out []byte, err error) string {
 		if out == nil {
 			return "{}"
 		}
-		return resultPrefix + string(out) + "}"
+		return `{"v":` + string(out) + "}"
 	}
 	type jsError struct {
 		Name    string `json:"name"`
@@ -252,16 +227,16 @@ func envelope(out []byte, err error) string {
 }
 
 // fnShim is the JavaScript side of a host function. make(name, goCall) wraps
-// goCall in an async function that encodes the argument, has received charge
-// the result envelope, and decodes it or throws. parse is the original
+// goCall in an async function that encodes the argument and decodes the
+// result envelope or throws. parse is the original
 // JSON.parse.
-var fnShim = bridge.NewShim("ajar:host/fn", `(HostError, encode, received) => {
+var fnShim = bridge.NewShim("ajar:host/fn", `(HostError, encode) => {
 	const { parse } = JSON;
 	const fail = (e) => e.name === "TypeError" ? new TypeError(e.message) : new HostError(e.message, e.code);
 	const make = (name, goCall) => ({
 		async [name](...args) {
 			if (args.length > 1) throw new TypeError(name + " takes one argument");
-			const env = parse(received(await goCall(encode(args[0]))));
+			const env = parse(await goCall(encode(args[0])));
 			if (env.e) throw fail(env.e);
 			return env.v;
 		},

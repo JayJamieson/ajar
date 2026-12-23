@@ -16,7 +16,6 @@ import (
 	"github.com/JayJamieson/ajar/host"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/internal/sbtest"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
 )
@@ -216,42 +215,6 @@ func TestBridgeContract(t *testing.T) {
 	}
 }
 
-func TestLimits(t *testing.T) {
-	leakcheck.Check(t)
-	mod := host.NewModule("app:lim").
-		Func("echo", echo[string]()).
-		Func("blow", host.Fn(func(context.Context, struct{}) (string, error) { return strings.Repeat("x", 200), nil }))
-	dir := sbtest.WriteDir(t, map[string]string{"main.js": `
-		import { echo, blow } from "app:lim";
-		async function attempt(f) { try { await f(); return "ok"; } catch (e) { return e.name + ":" + e.code; } }
-		export async function calls() {
-			const out = [];
-			for (let i = 0; i < 4; i++) out.push(await attempt(() => echo("hi")));
-			return out;
-		}
-		export const bigArg = () => attempt(() => echo("y".repeat(200)));
-		export const bigResult = () => attempt(() => blow());
-	`})
-	sb := sbtest.New(t, sandbox.Config{
-		Source:  source.Dir(dir),
-		Globals: []sandbox.Installer{mod},
-		Limits:  limits.Call{MaxHostCalls: 3, MaxBridgeBytes: 100},
-	})
-	sbtest.Load(t, sb, "main.js")
-	if got := sbtest.Call(t, sb, "calls"); got != `["ok","ok","ok","HostError:ERR_LIMIT_HOST_CALLS"]` {
-		t.Errorf("calls() = %s", got)
-	}
-	if got := sbtest.Call(t, sb, "bigArg"); got != `"HostError:ERR_LIMIT_BRIDGE_BYTES"` {
-		t.Errorf("bigArg() = %s", got)
-	}
-	if got := sbtest.Call(t, sb, "bigResult"); got != `"HostError:ERR_LIMIT_BRIDGE_BYTES"` {
-		t.Errorf("bigResult() = %s", got)
-	}
-	if sb.Poisoned() {
-		t.Fatal("limits poisoned the sandbox")
-	}
-}
-
 type ctxKey struct{}
 
 func TestCallContextAndConcurrency(t *testing.T) {
@@ -272,7 +235,7 @@ func TestCallContextAndConcurrency(t *testing.T) {
 		export const stuck = () => wait();
 		export const explode = () => boom();
 	`})
-	cfg := sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{mod}, Limits: limits.Call{Deadline: 5 * time.Second}}
+	cfg := sandbox.Config{Source: source.Dir(dir), Globals: []sandbox.Installer{mod}, CallTimeout: 5 * time.Second}
 
 	// One module installed in several sandboxes at once.
 	var wg sync.WaitGroup

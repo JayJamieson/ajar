@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/sandbox"
 )
 
@@ -63,10 +62,9 @@ type toChild struct {
 	ID uint64 `json:"id,omitempty"`
 
 	// init, with Options.Params as the payload
-	Name        string        `json:"name,omitempty"`
-	MemoryLimit int64         `json:"memoryLimit,omitempty"`
-	Grace       time.Duration `json:"grace,omitempty"`
-	LogLevel    slog.Level    `json:"logLevel,omitempty"`
+	Name     string        `json:"name,omitempty"`
+	Grace    time.Duration `json:"grace,omitempty"`
+	LogLevel slog.Level    `json:"logLevel,omitempty"`
 
 	// load and call. A call's payload is its arguments' JSON text, verbatim,
 	// so text that is not JSON fails in the child as it does in-process.
@@ -89,7 +87,7 @@ type fromChild struct {
 	Op       string        `json:"op"`
 	ID       uint64        `json:"id,omitempty"`
 	Err      *wireError    `json:"err,omitempty"`
-	Deadline time.Duration `json:"deadline,omitempty"` // ready: the child's Limits.Deadline
+	Deadline time.Duration `json:"deadline,omitempty"` // ready: the child's CallTimeout
 }
 
 // Error kinds on the wire.
@@ -100,7 +98,6 @@ const (
 	kindDeadline = "deadline"
 	kindContext  = "context"
 	kindPoisoned = "poisoned"
-	kindLimit    = "limit"
 	kindOther    = "other"
 )
 
@@ -117,7 +114,6 @@ const (
 //	poisoned  matches sandbox.ErrPoisoned           poisoned{decode(Cause)}, where a context cause
 //	                                                that is context.DeadlineExceeded becomes
 //	                                                ErrDeadline, as sandbox does
-//	limit     *limits.Error                         the same
 //	other     anything else                         an error with the same text, matching
 //	                                                fs.ErrNotExist when the child's did
 //
@@ -129,7 +125,6 @@ type wireError struct {
 	Text     string               `json:"text,omitempty"`
 	ID       uint64               `json:"id,omitempty"` // context: the request whose context ended
 	Script   *sandbox.ScriptError `json:"script,omitempty"`
-	Limit    *limits.Error        `json:"limit,omitempty"`
 	Cause    *wireError           `json:"cause,omitempty"`
 	NotExist bool                 `json:"notExist,omitempty"`
 }
@@ -199,8 +194,6 @@ func encodeError(err error) *wireError {
 			if err == error(se) {
 				w.Text = ""
 			}
-		} else if le, ok := errors.AsType[*limits.Error](err); ok {
-			w.Kind, w.Limit = kindLimit, le
 		} else {
 			w.Kind, w.NotExist = kindOther, errors.Is(err, fs.ErrNotExist)
 		}
@@ -233,11 +226,6 @@ func decodeError(w *wireError, callerCause func(id uint64) error) error {
 			return errors.New(w.Text)
 		}
 		base = w.Script
-	case kindLimit:
-		if w.Limit == nil {
-			return errors.New(w.Text)
-		}
-		base = w.Limit
 	case kindStalled:
 		base = sandbox.ErrStalled
 	case kindClosed:

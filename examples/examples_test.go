@@ -20,9 +20,9 @@ import (
 
 const module = "github.com/JayJamieson/ajar"
 
-var public = []string{"sandbox", "clock", "host", "platform", "platform/intl", "gostd", "source", "limits"}
+var public = []string{"sandbox", "clock", "host", "platform", "platform/intl", "gostd", "source", "proc"}
 
-var want = []string{"actors", "geo", "handlers", "hooks", "sharedchan", "tickloop", "workerpool"}
+var want = []string{"actors", "geo", "handlers", "hooks", "sharedchan", "supervisor", "tickloop", "workerpool"}
 
 func goCmd(t *testing.T) string {
 	if p, err := exec.LookPath("go"); err == nil {

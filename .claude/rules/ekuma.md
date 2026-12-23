@@ -24,7 +24,7 @@ To move the pin:
 
 Ekuma's README says its Go API is unstable before v1, so expect signature changes on a move.
 
-Ekuma's `go.mod` requires `github.com/ebitengine/purego`. Only `ekuma/intl` uses it, for locale detection on darwin and android, which is why `go.mod` lists it as `// indirect`. `platform/intl` is the only ajar package that imports `ekuma/intl`. `TestDefaultGraphExcludesIntl` fails if `sandbox`, `platform`, `clock`, `source` or `limits` depends on it or on purego, for linux, darwin, android and windows. It does not check `host`, `gostd`, `proc` or `cli`.
+Ekuma's `go.mod` requires `github.com/ebitengine/purego`. Only `ekuma/intl` uses it, for locale detection on darwin and android, which is why `go.mod` lists it as `// indirect`. `platform/intl` is the only ajar package that imports `ekuma/intl`. `TestDefaultGraphExcludesIntl` fails if `sandbox`, `platform`, `clock` or `source` depends on it or on purego, for linux, darwin, android and windows. It does not check `host`, `gostd`, `proc` or `cli`.
 
 ## Behaviour ajar relies on
 

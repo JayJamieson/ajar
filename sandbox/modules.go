@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/hajimehoshi/ekuma"
 )
 
@@ -292,12 +291,8 @@ func (s *sandbox) call(ctx context.Context, name string, args []json.RawMessage)
 	if fn.Type() != ekuma.TypeFunction {
 		return nil, fmt.Errorf("sandbox: entry module has no exported function %q", name)
 	}
-	budget := limits.FromContext(ctx)
 	jsArgs := make([]any, len(args))
 	for i, raw := range args {
-		if err := budget.Bridge(len(raw)); err != nil {
-			return nil, err
-		}
 		v, err := s.jsonParse.Invoke(ctx, string(raw))
 		if err != nil {
 			return nil, fmt.Errorf("sandbox: argument %d: %w", i, s.jsErr(ctx, err))
@@ -326,9 +321,6 @@ func (s *sandbox) call(ctx context.Context, name string, args []json.RawMessage)
 	result := json.RawMessage("null")
 	if out.Type() == ekuma.TypeString {
 		result = json.RawMessage(out.String())
-	}
-	if err := budget.Bridge(len(result)); err != nil {
-		return nil, err
 	}
 	return result, nil
 }

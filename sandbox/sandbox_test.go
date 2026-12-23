@@ -15,7 +15,6 @@ import (
 
 	"github.com/JayJamieson/ajar/clock"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -51,7 +50,7 @@ func TestDeadlineVariants(t *testing.T) {
 	`})
 	t.Run("while awaiting a timer", func(t *testing.T) {
 		leakcheck.Check(t)
-		sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Limits: limits.Call{Deadline: 50 * time.Millisecond}})
+		sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), CallTimeout: 50 * time.Millisecond})
 		mustLoad(t, sb, "main.js")
 		if _, err := sb.Call(testContext(t), "sleepy"); !errors.Is(err, sandbox.ErrDeadline) {
 			t.Fatalf("err = %v, want ErrDeadline", err)
@@ -452,35 +451,5 @@ func TestBareSandboxHasNoPlatformGlobals(t *testing.T) {
 	want := `"console:undefined setTimeout:undefined setInterval:undefined clearTimeout:undefined queueMicrotask:undefined Intl:undefined"`
 	if got := call(t, sb, "probe"); got != want {
 		t.Fatalf("probe() = %s\nwant      %s", got, want)
-	}
-}
-
-func TestCallBridgeBytesLimit(t *testing.T) {
-	leakcheck.Check(t)
-	dir := writeDir(t, map[string]string{"main.js": `
-		export function echo(x) { return x; }
-		export function big() { return "x".repeat(100); }
-	`})
-	sb := newSandbox(t, sandbox.Config{Source: source.Dir(dir), Limits: limits.Call{MaxBridgeBytes: 50}})
-	mustLoad(t, sb, "main.js")
-	ctx := testContext(t)
-	isLimit := func(err error) bool {
-		e, ok := errors.AsType[*limits.Error](err)
-		return ok && e.Limit == limits.BridgeBytes
-	}
-	if got := call(t, sb, "echo", "small"); got != `"small"` {
-		t.Fatalf("echo = %s", got)
-	}
-	if _, err := sb.Call(ctx, "echo", jsonArgs(t, strings.Repeat("y", 60))...); !isLimit(err) {
-		t.Fatalf("large argument: err = %v", err)
-	}
-	if _, err := sb.Call(ctx, "big"); !isLimit(err) {
-		t.Fatalf("large result: err = %v", err)
-	}
-	if sb.Poisoned() {
-		t.Fatal("a limit poisoned the sandbox")
-	}
-	if got := call(t, sb, "echo", "again"); got != `"again"` {
-		t.Fatalf("each call gets a fresh budget: echo = %s", got)
 	}
 }

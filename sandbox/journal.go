@@ -7,10 +7,10 @@ package sandbox
 // goroutine when it consumes an input or makes a decision, in that order.
 // Field k names the event:
 //
-//	hdr     v, name, limits, tz, locale
-//	                           first line: format version, the sandbox's name and
-//	                           limits, and the time zone and, with Intl, the default
-//	                           locale its VM took from the host
+//	hdr     v, name, tz, locale
+//	                           first line: format version, the sandbox's name, and
+//	                           the time zone and, with Intl, the default locale its
+//	                           VM took from the host
 //	ready   mods               setup finished, with the host modules it defined, sorted
 //	mod     name, data         a source module was opened at version data
 //	now     t, z, zo           a clock reading in Unix nanoseconds. When its location
@@ -22,7 +22,7 @@ package sandbox
 //	                           request n was taken via top (between requests), ready
 //	                           or wait (from a step while Run is active). m is Load,
 //	                           Call or Run. dl is the nanoseconds left until its
-//	                           deadline, its context's or Limits.Deadline, if it had
+//	                           deadline, its context's or CallTimeout, if it had
 //	                           one. cause, with e for its text, is set if the owner
 //	                           refused it unrun because the sandbox was closed or its
 //	                           context had ended
@@ -68,7 +68,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/JayJamieson/ajar/clock"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/hajimehoshi/ekuma"
 )
 
@@ -117,7 +116,7 @@ type event struct {
 	K      kind            `json:"k"`
 	V      int             `json:"v,omitempty"`
 	Name   string          `json:"name,omitempty"`
-	Limits *limits.Call    `json:"limits,omitempty"`
+	Budget *oldBudget      `json:"limits,omitempty"`
 	TZ     string          `json:"tz,omitempty"`
 	Locale string          `json:"locale,omitempty"`
 	Mods   []string        `json:"mods,omitempty"`
@@ -140,6 +139,13 @@ type event struct {
 	E      *string         `json:"e,omitempty"`
 	Panic  *string         `json:"panic,omitempty"`
 	Bad    string          `json:"bad,omitempty"`
+}
+
+// oldBudget is the limits a v0.2.0 header carried. Only the budgets matter:
+// a journal recorded with one may hold a refusal that a replay cannot repeat.
+type oldBudget struct {
+	MaxHostCalls   int
+	MaxBridgeBytes int
 }
 
 // maxBacklog bounds the journal bytes waiting for a slow writer. chunk is
@@ -180,7 +186,7 @@ type recorder struct {
 }
 
 // newRecorder starts a journal with its header.
-func newRecorder(w io.Writer, name string, l *limits.Call) (*recorder, error) {
+func newRecorder(w io.Writer, name string) (*recorder, error) {
 	host, err := fromHost()
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: reading the host's time zone and locale: %w", err)
@@ -188,7 +194,7 @@ func newRecorder(w io.Writer, name string, l *limits.Call) (*recorder, error) {
 	r := &recorder{w: w, wake: make(chan struct{}, 1), progress: make(chan struct{}, 1), exited: make(chan struct{})}
 	r.enc = json.NewEncoder(appender{r})
 	r.enc.SetEscapeHTML(false)
-	r.emit(event{K: kHdr, V: journalVersion, Name: name, Limits: l, TZ: host.tz, Locale: host.locale})
+	r.emit(event{K: kHdr, V: journalVersion, Name: name, TZ: host.tz, Locale: host.locale})
 	go r.write()
 	return r, nil
 }

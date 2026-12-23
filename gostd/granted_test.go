@@ -11,7 +11,6 @@ import (
 	"github.com/JayJamieson/ajar/gostd"
 	"github.com/JayJamieson/ajar/internal/leakcheck"
 	"github.com/JayJamieson/ajar/internal/sbtest"
-	"github.com/JayJamieson/ajar/limits"
 	"github.com/JayJamieson/ajar/platform"
 	"github.com/JayJamieson/ajar/sandbox"
 	"github.com/JayJamieson/ajar/source"
@@ -86,9 +85,9 @@ func holdAndWait(t *testing.T, end endSandbox) {
 	ch := gostd.NewChan[string](0)
 	dir := sbtest.WriteDir(t, map[string]string{"main.js": holdAndWaitJS})
 	sb := sbtest.New(t, sandbox.Config{
-		Source:  source.Dir(dir),
-		Globals: []sandbox.Installer{platform.Core(), gostd.Install(gostd.Options{Grant: map[string]any{"mu": mu, "ch": ch}})},
-		Limits:  limits.Call{Deadline: 200 * time.Millisecond},
+		Source:      source.Dir(dir),
+		Globals:     []sandbox.Installer{platform.Core(), gostd.Install(gostd.Options{Grant: map[string]any{"mu": mu, "ch": ch}})},
+		CallTimeout: 200 * time.Millisecond,
 	})
 	sbtest.Load(t, sb, "main.js")
 	sbtest.Call(t, sb, "hold")

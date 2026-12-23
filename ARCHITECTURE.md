@@ -12,7 +12,7 @@ Each layer depends only on the ones below it.
  consumers build these: actors, request pools, servers, storage   (see examples/)
  ---------------------------------------------------------------------------
  cli, cmd/ajar     the ajar command
- proc              a sandbox in a child process, with a hard memory limit
+ proc              a sandbox in a child process, in a cgroup with limits
  ---------------------------------------------------------------------------
  platform          host              gostd             platform/intl
  web globals       typed modules     Go primitives     opt-in Intl
@@ -21,13 +21,13 @@ Each layer depends only on the ones below it.
  sandbox           one VM, its owner goroutine and event loop,
                    poison and replace, record and replay
  ---------------------------------------------------------------------------
- clock             limits            source
- real and fake     per-call budgets  module code
+ clock             source
+ real and fake     module code
  ---------------------------------------------------------------------------
  Ekuma, stock      github.com/hajimehoshi/ekuma, public API only
 ```
 
-`clock`, `limits` and `source` import nothing else from ajar. `sandbox.Config` takes a clock, a source and limits. `platform`, `host`, `gostd` and `platform/intl` do not import each other. Each provides `sandbox.Installer`s, so a consumer installs only what a sandbox needs. Record and replay is part of `sandbox`, because only the owner goroutine sees the order in which things happen.
+`clock` and `source` import nothing else from ajar. `sandbox.Config` takes a clock, a source and a per-call timeout. `platform`, `host`, `gostd` and `platform/intl` do not import each other. Each provides `sandbox.Installer`s, so a consumer installs only what a sandbox needs. Record and replay is part of `sandbox`, because only the owner goroutine sees the order in which things happen.
 
 ## Packages
 
@@ -35,7 +35,6 @@ Each layer depends only on the ones below it.
 | --- | --- |
 | `sandbox` | `New`, the `Sandbox` interface, `Config`, `Installer` and `Host`. The owner goroutine, request queue, timer heap, completions channel, module loader, compile cache (`Cache`), poisoning, `ErrStalled`, the journal and `Replay`. |
 | `clock` | `Clock`, `Real()`, and `Fake` with `Advance`. Timers, `Date` and `performance.now` read it. |
-| `limits` | `limits.Call` (deadline, host calls, bridge bytes) and the per-call `Budget` that host bindings charge. |
 | `source` | `Source`, with `Dir`, `FS` (`embed.FS`, `*zip.Reader`) and `S3` over a one-method `S3Getter`. Each `Open` returns code and a version for the compile cache. |
 | `host` | `NewModule`, `Fn`, `Func`, `Const` and `DTS`. Turns typed Go functions into an importable module. |
 | `internal/bridge` | The JSON bridge shared by `host` and `gostd`: Go encoding rules, the JavaScript encoder, the `ajar:host` module with `HostError`, and the `.d.ts` type generator. |
@@ -43,12 +42,12 @@ Each layer depends only on the ones below it.
 | `platform` | Web globals as installers: `Console`, `Timers`, `Encoding`, `StructuredClone`, `Performance`, `Crypto` and `URL`. `Core()` installs all of them. `DTS()` declares them. |
 | `platform/internal/whatwg` | A Go port of the WHATWG URL parser and UTF-8 decoder, tested against web-platform-tests data. |
 | `platform/intl` | Opt-in `Intl`. The only package that imports `ekuma/intl`. |
-| `proc` | `Main` and `New`. Runs one sandbox per child process and returns it as a `sandbox.Sandbox`. |
+| `proc` | `Main`, `New`, `Cgroup` and `Exit`. Runs one sandbox per child process, optionally in a cgroup v2 with memory, CPU and pids limits, and says how each child ended. |
 | `cli` | `Main`, `Run`, `WithModules` and `WithGrants`. The `ajar` commands, `ajar.json`, and the `ajar:test` module. |
 | `cmd/ajar` | The stock binary: `cli.Main()`. |
 | `internal/leakcheck`, `internal/sbtest`, `internal/tsctest` | Test helpers. The goroutine-leak check, sandbox script runners, and the `tsc` runner. |
 | `internal/safelog` | Wraps a `slog.Logger` so a panicking handler drops its record instead of crashing the program. |
-| `examples/` | Seven runnable programs that build larger models from the public packages. Not library code. |
+| `examples/` | Eight runnable programs that build larger models from the public packages. Not library code. |
 
 ## How a call flows
 
@@ -58,34 +57,32 @@ A consumer calls `sb.Call(ctx, "fromAuckland", args)`, and the script awaits `di
  caller goroutine        owner goroutine                       work goroutine
  ----------------        ---------------                       --------------
  sb.Call ---request--->  take request (FIFO)
-   (blocks)              derive ctx: deadline, budget
+   (blocks)              derive ctx: deadline
                          fire due timers
                          JSON.parse args, invoke export
                            JS: await distance({...})
                              shim encodes arg to JSON
-                             native charges budget
                              Host.Go(ctx, work) ------------->  decode JSON into A
                              returns a promise                  f(ctx, a)
                          wait for: timer | completion |               |
                                    queued request                     |
                          <----------- completion -------------------- '
                          Resolve with the result
-                           (Resolve runs the promise jobs:
-                            the shim charges the result's
-                            bytes and the await continues)
+                           (Resolve runs the promise jobs,
+                            and the await continues)
                          export's promise settles
                          fire due timers, JSON.stringify
        <----reply------
 ```
 
 1. `Call` wraps the method and arguments in a request, puts it on the owner goroutine's queue, and waits for the reply.
-2. The owner goroutine takes requests one at a time, in FIFO order. It derives the call's context from the caller's context, `Limits.Deadline` (starting now), a fresh `limits.Budget`, and the sandbox's own lifetime.
-3. It fires the timers that are due, decodes the arguments with the VM's `JSON.parse`, and invokes the exported function. The argument bytes are charged to the budget.
-4. The script calls `distance(args)`. The JavaScript shim encodes the argument to JSON and calls the Go native. The native charges one host call and the argument's bytes, reports the call as a `Host.Effect`, and hands the Go function and the JavaScript call's context to `Host.Go`. JavaScript gets a promise back at once.
+2. The owner goroutine takes requests one at a time, in FIFO order. It derives the call's context from the caller's context, `Config.CallTimeout` (starting now) and the sandbox's own lifetime.
+3. It fires the timers that are due, decodes the arguments with the VM's `JSON.parse`, and invokes the exported function.
+4. The script calls `distance(args)`. The JavaScript shim encodes the argument to JSON and calls the Go native. The native reports the call as a `Host.Effect`, and hands the Go function and the JavaScript call's context to `Host.Go`. JavaScript gets a promise back at once.
 5. `Host.Go` starts a goroutine with a context derived from the JavaScript call's, which also ends if the sandbox is closed or poisoned. The goroutine decodes the JSON into the function's argument type and calls the function with that context.
 6. The goroutine sends its result to the completions channel. A panic is caught and re-raised on the owner goroutine, where it poisons the sandbox.
-7. The owner goroutine takes the completion and resolves the promise. Ekuma's `PromiseResolver.Resolve` runs pending promise jobs before it returns. In those jobs the shim charges the result's bytes to the budget, and the script's `await` continues.
-8. When the exported function's promise settles, the owner fires due timers again, encodes the result with `JSON.stringify`, charges its bytes, and replies. `undefined` becomes `null`. A rejection becomes a `*sandbox.ScriptError`.
+7. The owner goroutine takes the completion and resolves the promise. Ekuma's `PromiseResolver.Resolve` runs pending promise jobs before it returns, so the script's `await` continues.
+8. When the exported function's promise settles, the owner fires due timers again, encodes the result with `JSON.stringify`, and replies. `undefined` becomes `null`. A rejection becomes a `*sandbox.ScriptError`.
 
 ## The owner goroutine and event loop
 
@@ -115,7 +112,7 @@ An uncaught exception in a timer, or an unhandled rejection, is logged at Error 
 
 `Run(ctx)` drives the loop until nothing is pending or `ctx` ends. Requests made meanwhile are served between events. This is what `ajar run` uses.
 
-A request's deadline is the earlier of `Limits.Deadline`, which starts when the request leaves the queue, and the caller's context deadline. Timers that fire during a call count toward that call. `Run` is bounded only by its context.
+A request's deadline is the earlier of `Config.CallTimeout`, which starts when the request leaves the queue, and the caller's context deadline. Timers that fire during a call count toward that call. `Run` is bounded only by its context.
 
 | Event | Result | Sandbox afterwards |
 | --- | --- | --- |
@@ -127,8 +124,7 @@ A request's deadline is the earlier of `Limits.Deadline`, which starts when the 
 | Host function returns an error | Its promise rejects with `HostError` | Usable |
 | Host function or its `Host.Go` work panics | An error | Poisoned |
 | Awaited promise can never settle | `ErrStalled` | Usable |
-| Host-call, byte or `gostd` limit exceeded inside JavaScript | Thrown or rejected into JavaScript | Usable |
-| `Call`'s own arguments or result over the byte limit | `*limits.Error` | Usable |
+| `gostd` limit exceeded | Thrown or rejected into JavaScript | Usable |
 | `Close` | Pending work cancelled, everything released | Closed |
 
 **Poison and replace.** A context that stops JavaScript leaves an Ekuma VM unusable, and every method on it panics. So the sandbox keeps its own poisoned flag and never touches the VM again. `Poisoned()` reports true, and every later request fails fast with an error that matches `ErrPoisoned` and the original cause. The consumer builds a replacement from the same `Config`. The compile cache makes that cheap. A new sandbox with `platform.Core` and one host module, then a `Load`, a `Call` and `Close`, measured 1.4 ms in total. Module-level variables survive between calls on one sandbox, but not a replacement, so treat them as a cache, never as storage.
@@ -183,11 +179,11 @@ esbuild src/main.ts --bundle --format=esm --platform=neutral --target=esnext \
 
 ## Limits
 
-`limits.Call` bounds each `Load` and `Call`. `Deadline` is wall time, and running past it poisons the sandbox. `MaxHostCalls` and `MaxBridgeBytes` are charged to a `limits.Budget` carried in the call's context. Over a limit, a host call rejects with `HostError` code `ERR_LIMIT_HOST_CALLS` or `ERR_LIMIT_BRIDGE_BYTES`, and `Call`'s own arguments or result return a `*limits.Error`. The sandbox stays usable. `Run` has no budget.
+`Config.CallTimeout` bounds the wall time of each `Load` and `Call`, and running past it poisons the sandbox. `Run` is bounded only by its context. A memory or CPU bound is not something a sandbox can enforce on itself. `proc` puts the sandbox in a child process for that.
 
-`gostd.Limits` bounds the handles, elements and bytes that one sandbox allocates through `ajar:go`. Granted primitives are not charged, because Go owns their contents. gostd calls are not charged to `MaxHostCalls`.
+`gostd.Limits` bounds the handles, elements and bytes that one sandbox allocates through `ajar:go`. Granted primitives are not charged, because Go owns their contents.
 
-Heap memory cannot be limited in-process, because Ekuma has no per-VM accounting. Ekuma fixes call depth for non-tail calls (9,999 frames, measured), and strict-mode tail calls are unbounded, so the deadline is what stops runaway recursion. For a hard memory ceiling, run the sandbox in a child process with `proc`.
+Heap memory cannot be limited in-process, because Ekuma has no per-VM accounting. Ekuma fixes call depth for non-tail calls (9,999 frames, measured), and strict-mode tail calls are unbounded, so the deadline is what stops runaway recursion. For a hard memory ceiling, run the sandbox in a child process with `proc` and a `Cgroup`.
 
 ## gostd
 
@@ -219,13 +215,17 @@ A goroutine of the sandbox's own writes the journal, so a slow writer never bloc
 
 ## proc
 
-`proc` runs a sandbox in a child process, so a script that runs out of memory takes down only its own process.
+`proc` runs a sandbox in a child process, so a script that runs out of memory, or crashes the Go runtime, takes down only its own process.
 
-The child is the consumer's own binary. The consumer calls `proc.Main(builder)` first in `main` (and in `TestMain`). In a child, `Main` sets the memory limit, calls the `Builder` with `Options.Params` to get a `sandbox.Config`, serves the parent, and exits. Anywhere else it returns at once. `proc.New(ctx, opts)` starts a child and returns a `sandbox.Sandbox` with the same contracts as an in-process one, so moving a sandbox into a child is a one-line change.
+The child is the consumer's own binary. The consumer calls `proc.Main(builder)` first in `main` (and in `TestMain`). In a child, `Main` calls the `Builder` with `Options.Params` to get a `sandbox.Config`, serves the parent, and exits. Anywhere else it returns at once. `proc.New(ctx, opts)` starts a child and returns a `*proc.Sandbox`, which implements `sandbox.Sandbox` with the same contracts as an in-process one, so moving a sandbox into a child is a one-line change.
 
-The hard limit is `RLIMIT_DATA` at the child's start-up size plus `Options.MemoryLimit`, which the child sets on itself before it reads its parameters. Requests and replies are length-prefixed frames on fds 3 and 4, capped at 64 MiB. A `Load` or `Call` that the child has not answered `Grace` after its deadline is killed. A child's death matches `proc.ErrExited` and `sandbox.ErrPoisoned`, and an out-of-memory death also matches `proc.ErrMemoryLimit`. The parent classifies a death from the first fatal line on the child's fd 2, which only the Go runtime writes.
+`Options.Cgroup` puts the child in a cgroup v2 of its own under a delegated parent, through `github.com/containerd/cgroups/v3`. The child starts inside it through `CLONE_INTO_CGROUP`, so the limits hold from its first instruction: `memory.max` with `memory.swap.max` 0 and `memory.oom.group` 1, `cpu.max` and `pids.max`. After the reap, proc reads `memory.events` and `pids.events` once, kills whatever is left in the cgroup, waits until each of those processes has exited, and removes the cgroup, all before `Close` returns. A process leaves `cgroup.procs` when it starts to exit, before it frees its memory, so proc waits for each one to become a zombie, not just for the list to empty. After `Close` nothing the child started runs, though a zombie can remain until its new parent reaps it. `memory.max` counts written pages, not address space. A program that died without removing its cgroups has them removed by the next one under the same parent. Off Linux, a `Cgroup` fails with `errors.ErrUnsupported`. Running as root, making the cgroup enables the controllers in every ancestor up to `/sys/fs/cgroup`.
 
-A child costs a process. On linux/amd64 a small one measured 9 to 17 ms to start, about 16 MiB resident, and about 150 µs per `Call` against 25 µs in-process. The memory limit needs Linux.
+Nothing restarts a child. `Done()` closes once the child has ended and everything it held is released, and `Exit()` then says why: `Closed`, `Poisoned`, `Killed` (by the parent, for a missed deadline), `OutOfMemory`, `PidsLimit`, `Crashed` with the runtime's fatal line, or `Exited`. Every request after that fails with `Exit().Err`, which matches `proc.ErrExited` and `sandbox.ErrPoisoned` for a death, and `ErrMemoryLimit` or `ErrPidsLimit` for those. The consumer decides whether to start another, as `examples/supervisor` does.
+
+Requests and replies are length-prefixed frames on fds 3 and 4, capped at 64 MiB. A `Load` or `Call` that the child has not answered `Grace` after its deadline is killed. The parent reads the first fatal line from the child's fd 2, which only the Go runtime, the race detector and cgo write.
+
+A child costs a process. On linux/amd64 a small one measured 9 to 17 ms to start, about 16 MiB resident, and about 150 µs per `Call` against 25 µs in-process. A cgroup adds about 1 ms: 0.4 ms to make and 0.7 ms to remove (measured).
 
 ## The CLI
 
@@ -233,19 +233,22 @@ A child costs a process. On linux/amd64 a small one measured 9 to 17 ms to start
 
 | Command | What it does |
 | --- | --- |
-| `ajar init` | Write `ajar.json`, `main.js`, a module with a test, `jsconfig.json` and the types. Keep any file that exists. |
-| `ajar run [-export fn] [entry] [-- args...]` | Load the entry, call its entry function with `args`, and run until nothing is pending. Exit 1 on an uncaught error. |
+| `ajar init [-go [-module path]]` | Write `ajar.json`, `main.js`, a module with a test, `jsconfig.json` and the types. Keep any file that exists. `-go` adds a Go program that builds the CLI with a host module. |
+| `ajar run [flags] [entry] [-- args...]` | Load the entry, call its entry function (`main`, or `-export fn`) with `args`, and run until nothing is pending. Exit 1 on an uncaught error. `-memory`, `-cpus`, `-pids` and `-cgroup-parent` run it in a child process in a cgroup with those limits, defaulting to 512M, 2 CPUs and 128 pids. |
 | `ajar call <file> <fn> [json args]` | Call one export and print its JSON result. The arguments are a JSON array. |
 | `ajar check` | Parse the entry and test files and resolve their imports, without running anything. |
 | `ajar types [-o dir]` | Write `.d.ts` files for the globals and every module in the binary. |
 | `ajar test` | Run `**/*.test.js` files, each in a new sandbox with a fake clock and a fixed random seed. |
 | `ajar repl` | Evaluate JavaScript at a prompt, in a sandbox built as for `ajar run`. |
+| `ajar version` | Print the version from the binary's build information. `-version` is the same. |
 
-`ajar.json` in the working directory, or in `-C dir`, sets the source (`dir` or `s3`), the entry, `run.export`, `limits`, `gostd` limits and `test.include`.
+`ajar.json` in the working directory, or in `-C dir`, sets the source (`dir` or `s3`), the entry, `run.export`, `limits.deadlineMs` (the `CallTimeout`), `gostd` limits and `test.include`.
 
-The entry function of `ajar run` is `-export`, else `run.export`, else `main`. It gets the arguments after `--` as an array of strings. An entry without `main` runs as a plain module, and a name given explicitly that is not an exported function is a usage error. `ajar run` loads a generated module, `ajar-run.js`, which imports the entry and hands the function to `ajar:run`. The function starts in a step of `Run`, after a `Host.GoWait` promise that the CLI releases once `Load` returns. So it is bounded like `Run`, by the command's context and Ctrl-C, with no per-call deadline or budget, and no request comes between `Load` and `Run` to fire the entry's timers outside `Run`. After it settles, the loop runs until nothing is pending. A throw or rejection exits 1. A returned integer from 0 to 255 is the exit status, and any other value is ignored. Test files import `test`, `advance`, `assert` and `assertEqual` from `ajar:test`. `advance(ms)` moves the fake clock to each due timer in turn, so a 10-second interval fires six times in `advance(60_000)`.
+The entry function of `ajar run` is `-export`, else `run.export`, else `main`. It gets the arguments after `--` as an array of strings. An entry without `main` runs as a plain module, and a name given explicitly that is not an exported function is a usage error. `ajar run` loads a generated module, `ajar-run.js`, which imports the entry and hands the function to `ajar:run`. The function starts in a step of `Run`, after a `Host.GoWait` promise that settles once the context of the `Load` that called `begin` ends. So it is bounded like `Run`, by the command's context and Ctrl-C, with no per-call deadline, and no request comes between `Load` and `Run` to fire the entry's timers outside `Run`. After it settles, the loop runs until nothing is pending. A throw or rejection exits 1. A returned integer from 0 to 255 is the exit status, and any other value is ignored. `ajar-run.js` re-exports it as `status`, which the CLI reads with one `Call` after `Run`. The gate and the status need nothing from Go between requests, so the limit flags run the same module in a child process, and the status crosses back over the pipe. Test files import `test`, `advance`, `assert` and `assertEqual` from `ajar:test`. `advance(ms)` moves the fake clock to each due timer in turn, so a 10-second interval fires six times in `advance(60_000)`.
 
 `ajar repl` loads a generated entry module whose `evaluate` export runs each entry through `Sandbox.Call`, so `limits.deadlineMs` applies to every entry. A script that declares a top-level `let` or `const` again throws a `SyntaxError`, and rewriting declarations would need a JavaScript parser. Instead each entry runs as a sloppy direct `eval` inside a continuation that the previous entry created. Each entry gets a new lexical scope nested in the last one, so a second `let x` shadows the first, earlier bindings stay visible, `const` stays immutable, and `var` and functions persist through the chain. A function defined before a redeclaration keeps seeing the old binding, unlike the Chrome console. A returned promise is awaited before its result is printed. Between entries, one background `Run` fires timers. An interrupt during an evaluation stops it, which poisons the sandbox. A poisoned sandbox is replaced, and the REPL says that earlier definitions are gone. On a terminal, `golang.org/x/term` gives line editing and history. Piped input gets no prompt, so stdout holds only results and console output.
+
+`ajar run` with a limit flag needs a cgroup it can divide. With `-cgroup-parent` or `$AJAR_CGROUP_PARENT` it uses that one. In a systemd unit with `Delegate=yes` and `DelegateSubgroup=main`, systemd starts ajar in `<unit>/main`, and ajar uses `<unit>/sandboxes`. Otherwise it uses its own cgroup when it is alone there, as when started with `systemd-run --user --scope -p Delegate=yes -- ajar run -memory 256M`, by moving itself into `<cgroup>/main`. Anywhere else it fails and prints that `systemd-run` line. A memory kill ends it with `ajar: killed: out of memory (memory.max 256 MiB)` and status 137, as Docker reports one. Any other death of the child, a `pids.max` one included, ends it with status 1. SIGINT, SIGTERM and SIGHUP close the child and exit with 128 plus the signal's number. A parent killed outright takes its child with it, because the child exits when its request pipe ends.
 
 A consumer who needs their own host modules in the CLI builds their own binary:
 
@@ -254,6 +257,12 @@ func main() {
 	cli.Main(cli.WithModules(geo, storage), cli.WithGrants(map[string]any{"inbox": inbox}))
 }
 ```
+
+`ajar init -go` writes such a program: `go.mod`, a `main.go` that calls `cli.Main` first, an example host module `app:text` in `text.go`, a module and test that use it, and `types/app-text.d.ts`. The ajar binary does not contain `app:text`, so init writes a fixed copy of that file, and a test checks it against what the project's own `go run . types` writes. Plain `ajar init` never uses the network. With `-go`, init runs `go mod tidy` on a `go.mod` it wrote, and keeps an existing `go.mod` untouched, with a note when it lacks ajar.
+
+The new `go.mod` requires the binary's own ajar version only when a module proxy can serve it: a release that `go install` built, or the ajar dependency of a program that embeds the CLI without a `replace`. A build from a checkout stamps the tag only at a tagged commit. Otherwise it stamps a pseudo-version for a commit that may never have been pushed, or a `+dirty` version that no commit holds. In those cases `go.mod` has no `require` line, because `go.mod` takes no `latest`, and `go mod tidy` adds the latest release.
+
+`ajar version` reads `runtime/debug.ReadBuildInfo`, with no linker flags. It prints the module version, then the short commit and `modified` when the build was from a checkout, then the Go version and platform. In a program that embeds the CLI, the first line is the program's and a second line gives the ajar it requires, with any replacement. It runs before `ajar.json` is read, so a broken project does not stop it.
 
 ## What consumers build
 
@@ -268,5 +277,6 @@ The library stops at these packages. Actor systems, sandbox pools, request serve
 | `actors` | One sandbox per object id, a channel as its mailbox, a storage module and alarms. A poisoned sandbox is rebuilt and its state survives in the store. |
 | `handlers` | `net/http` requests served by a pool of sandboxes. A sandbox is replaced after 1,000 calls or any error. |
 | `hooks` | One sandbox per tenant and code version, with a deadline and Go-side validation of the output. |
+| `supervisor` | An actor in a `proc` child, restarted when `Done` fires, with its state restored. With a cgroup parent it also shows a memory kill. |
 
-Isolation rests on three rules. A sandbox has only the globals and modules its `Config` installs, so it has no filesystem, network or process access unless a host module gives it one. Tenants never share a sandbox, because realms in one VM share jobs and heap. Any host panic or engine failure poisons the VM. In-process isolation is as strong as Ekuma's correctness and the Go runtime's, with no memory ceiling. A granted `gostd` primitive shares its contents with every holder, so grant deliberately.
+Isolation rests on three rules. A sandbox has only the globals and modules its `Config` installs, so it has no filesystem, network or process access unless a host module gives it one. Tenants never share a sandbox, because realms in one VM share jobs and heap. Any host panic or engine failure poisons the VM. In-process isolation is as strong as Ekuma's correctness and the Go runtime's, with no memory ceiling. `proc` with a `Cgroup` adds one. A granted `gostd` primitive shares its contents with every holder, so grant deliberately.
